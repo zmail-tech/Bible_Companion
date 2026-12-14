@@ -1069,6 +1069,34 @@ header#app-header {
   border-left: 2px solid var(--bevel-light);
 }
 
+/* Collapsed AI commentary panel: bible text takes the full width */
+#split-container.ai-collapsed #ai-panel,
+#split-container.ai-collapsed #splitter {
+  display: none;
+}
+
+.ai-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ai-collapse-btn {
+  background: transparent;
+  border: none;
+  color: var(--gold-light);
+  cursor: pointer;
+  padding: 0.15rem 0.3rem;
+  display: flex;
+  align-items: center;
+  border-radius: 3px;
+}
+
+.ai-collapse-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
 #ai-header {
   display: flex;
   align-items: center;
@@ -2672,6 +2700,9 @@ header#app-header {
 }
 
 .ai-intent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -2680,6 +2711,27 @@ header#app-header {
   font-family: "Times New Roman", Times, Georgia, serif;
   margin-bottom: 0.4rem;
   user-select: none;
+}
+
+.ai-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--parchment-dark);
+  border: 1px solid var(--bevel-dark);
+  color: var(--text-secondary);
+  font-size: 0.65rem;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.ai-expand-btn:hover {
+  background: var(--gold-light);
+  color: var(--text-primary);
 }
 
 .ai-verbosity-row {

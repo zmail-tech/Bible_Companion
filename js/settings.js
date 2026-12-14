@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS = {
     {
       id: "default",
       name: "Default Provider",
-      endpoint: "https://api.openai.com/v1/chat/completions",
+      endpoint: "https://api.openai.com/v1",
       apiKey: ""
     }
   ],
@@ -31,8 +31,6 @@ const DEFAULT_SETTINGS = {
   emailGreeting: "",
   emailSubject: "Prayer List",
   commentaryModel: null,
-  prayerModel: null,
-  smallModel: null,
   commentaryVerbosity: "normal"
 };
 
@@ -85,8 +83,8 @@ function migrateModelsToSettings(data) {
   }
   return {
     ...data,
-    commentaryModel: commentaryModel || data.commentaryModel || null,
-    prayerModel: prayerModel || data.prayerModel || null
+    // Single-model app: promote any old prayer model to the one model setting
+    commentaryModel: commentaryModel || data.commentaryModel || prayerModel || null
   };
 }
 
@@ -161,38 +159,8 @@ export function getCommentaryModel() {
   return provider ? { providerId, modelId, provider } : null;
 }
 
-export function getPrayerModel() {
-  if (settings.prayerModel) {
-    const parts = settings.prayerModel.split("::");
-    const providerId = parts[0];
-    const modelId = parts.slice(1).join("::");
-    const provider = getProviderById(providerId);
-    if (provider) return { providerId, modelId, provider };
-  }
-  return getCommentaryModel();
-}
-
 export function setCommentaryModel(value) {
   settings.commentaryModel = value || null;
-  saveSettingsLocally();
-}
-
-export function setPrayerModel(value) {
-  settings.prayerModel = value || null;
-  saveSettingsLocally();
-}
-
-export function getSmallModel() {
-  if (!settings.smallModel) return null;
-  const parts = settings.smallModel.split("::");
-  const providerId = parts[0];
-  const modelId = parts.slice(1).join("::");
-  const provider = getProviderById(providerId);
-  return provider ? { providerId, modelId, provider } : null;
-}
-
-export function setSmallModel(value) {
-  settings.smallModel = value || null;
   saveSettingsLocally();
 }
 
@@ -210,7 +178,9 @@ export function buildAggregatedModelList() {
   const result = [];
   for (const provider of settings.providers) {
     const cached = modelsStore && typeof modelsStore === "object"
-      ? modelsStore[provider.endpoint]
+      ? (modelsStore[provider.endpoint]
+        // Legacy cache entries were keyed by endpoints with /chat/completions appended
+        || modelsStore[provider.endpoint + "/chat/completions"])
       : null;
     const models = cached || [];
     for (const modelId of models) {
@@ -240,6 +210,14 @@ export function loadSettingsLocally() {
       if (!hasNewModelFields(parsed)) {
         return migrateModelsToSettings(parsed);
       }
+      if (Array.isArray(parsed.providers)) {
+        parsed.providers = parsed.providers.map(p => ({
+          ...p,
+          endpoint: normalizeEndpoint(p.endpoint)
+        }));
+      }
+      delete parsed.prayerModel;
+      delete parsed.smallModel;
       if (parsed.prayerSignature === undefined || parsed.prayerSignature === null) {
         parsed.prayerSignature = DEFAULT_SETTINGS.prayerSignature;
       }
@@ -344,10 +322,25 @@ function importAllData(file, statusEl) {
 
 export { exportAllData, importAllData };
 
+// Users enter a simple base URL like http://192.168.1.229:8080/v1 or
+// https://api.openai.com/v1. We normalize it and append path segments
+// (/chat/completions, /models) internally where needed.
 function normalizeEndpoint(input) {
-  if (!input) return input;
-  if (input.startsWith("http://") || input.startsWith("https://")) return input;
-  return `https://${input}/v1/chat/completions`;
+  if (!input) return "";
+  let url = String(input).trim();
+  if (!url) return "";
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  url = url.replace(/\/+$/, "");
+  // Strip a legacy /chat/completions or /completions suffix
+  url = url.replace(/\/(chat\/)?completions$/i, "");
+  // Ensure it ends with a version segment like /v1
+  if (!/\/v\d+$/.test(url)) url += "/v1";
+  return url;
+}
+
+export function chatCompletionsUrl(endpoint) {
+  if (!endpoint) return "";
+  return endpoint.replace(/\/+$/, "") + "/chat/completions";
 }
 
 function deriveModelsUrl(endpointUrl) {
@@ -461,7 +454,7 @@ function setActiveProvider(id) {
 function populateModelDropdowns() {
   const aggregated = buildAggregatedModelList();
   const commentarySelect = document.getElementById("commentary-model-select");
-  const prayerSelect = document.getElementById("prayer-model-select");
+  if (!commentarySelect) return;
 
   commentarySelect.innerHTML = '<option value="">-- Select a model --</option>';
   for (const m of aggregated) {
@@ -471,25 +464,6 @@ function populateModelDropdowns() {
     commentarySelect.appendChild(opt);
   }
   commentarySelect.value = settings.commentaryModel || "";
-
-  prayerSelect.innerHTML = '<option value="">Same as Commentary Model</option>';
-  for (const m of aggregated) {
-    const opt = document.createElement("option");
-    opt.value = m.providerId + "::" + m.modelId;
-    opt.textContent = m.displayName;
-    prayerSelect.appendChild(opt);
-  }
-  prayerSelect.value = settings.prayerModel || "";
-
-  const smallSelect = document.getElementById("small-model-select");
-  smallSelect.innerHTML = '<option value="">-- Select a model --</option>';
-  for (const m of aggregated) {
-    const opt = document.createElement("option");
-    opt.value = m.providerId + "::" + m.modelId;
-    opt.textContent = m.displayName;
-    smallSelect.appendChild(opt);
-  }
-  smallSelect.value = settings.smallModel || "";
 }
 
 function initSettingsModal() {
@@ -514,8 +488,6 @@ function initSettingsModal() {
   const contextNameEl = document.getElementById("settings-context-name");
   const contextEndpointEl = document.getElementById("settings-context-endpoint");
   const commentarySelect = document.getElementById("commentary-model-select");
-  const prayerSelect = document.getElementById("prayer-model-select");
-  const smallSelect = document.getElementById("small-model-select");
   const refreshAllBtn = document.getElementById("refresh-all-models-btn");
 
   function renderSettingsSidebar() {
@@ -625,13 +597,13 @@ function initSettingsModal() {
   async function validateConnection(endpoint, apiKey) {
     try {
       const opts = {
-        method: "HEAD",
-        headers: {}
+        method: "GET",
+        headers: { "Accept": "application/json" }
       };
       if (apiKey) {
         opts.headers["Authorization"] = `Bearer ${apiKey}`;
       }
-      const res = await fetch(endpoint, opts);
+      const res = await fetch(deriveModelsUrl(endpoint), opts);
       return res.status < 500;
     } catch {
       return false;
@@ -674,16 +646,6 @@ function initSettingsModal() {
 
   commentarySelect.addEventListener("change", () => {
     setCommentaryModel(commentarySelect.value || null);
-    if (window.updateProviderStatus) window.updateProviderStatus();
-  });
-
-  prayerSelect.addEventListener("change", () => {
-    setPrayerModel(prayerSelect.value || null);
-    if (window.updateProviderStatus) window.updateProviderStatus();
-  });
-
-  smallSelect.addEventListener("change", () => {
-    setSmallModel(smallSelect.value || null);
     if (window.updateProviderStatus) window.updateProviderStatus();
   });
 
@@ -801,7 +763,8 @@ function initSettingsModal() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
-    const newEndpoint = normalizeEndpoint(endpointInput.value.trim());
+    const newEndpoint = normalizeEndpoint(endpointInput.value);
+    endpointInput.value = newEndpoint;
     const rawApiKey = apiKeyInput.value;
 
     const useExistingKey = apiKeyInput.dataset.hasKey === "true";

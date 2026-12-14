@@ -20,7 +20,7 @@ Your purpose is to provide commentary on Bible passages.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
 import { loadBibleData, isLoaded, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js";
-import { loadSettingsLocally, getActiveProvider, getCommentaryModel, getPrayerModel, getSmallModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, buildAggregatedModelList, getSettings } from "./settings.js";
+import { loadSettingsLocally, getActiveProvider, getCommentaryModel, chatCompletionsUrl, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, buildAggregatedModelList, getSettings } from "./settings.js";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -439,27 +439,18 @@ window.applyTheme = applyTheme;
 window.updateProviderStatus = updateProviderStatus;
 
 function updateProviderStatus() {
-  const provider = getActiveProvider();
-  const commentary = getCommentaryModel();
-  const prayer = getPrayerModel();
+  const model = getCommentaryModel();
   const el = document.getElementById("provider-status");
   if (!el) return;
 
-  if (!commentary) {
+  if (!model) {
     el.innerHTML = `<span class="provider-status-dot"></span><span>No model configured</span>`;
     return;
   }
 
-  const commentaryDisplay = commentary.provider.name + " / " + commentary.modelId;
-  const prayerDisplay = prayer ? prayer.provider.name + " / " + prayer.modelId : commentaryDisplay;
-
-  if (commentaryDisplay === prayerDisplay) {
-    el.innerHTML = `<span class="provider-status-dot"></span><span>${commentaryDisplay}</span>`;
-    el.title = `Commentary: ${commentaryDisplay}\nPrayer: ${prayerDisplay} (same)`;
-  } else {
-    el.innerHTML = `<span class="provider-status-dot"></span><span>${commentaryDisplay} | ${prayerDisplay}</span>`;
-    el.title = `Commentary: ${commentaryDisplay}\nPrayer: ${prayerDisplay}`;
-  }
+  const display = model.provider.name + " / " + model.modelId;
+  el.innerHTML = `<span class="provider-status-dot"></span><span>${display}</span>`;
+  el.title = `Model: ${display}`;
 }
 
 /* --- Splitter --- */
@@ -503,6 +494,42 @@ function initSplitter() {
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
+}
+
+/* --- AI Panel Collapse --- */
+
+const AI_COLLAPSED_KEY = "bibleCompanion_aiCollapsed";
+
+function isAiPanelCollapsed() {
+  return localStorage.getItem(AI_COLLAPSED_KEY) === "1";
+}
+
+function setAiPanelCollapsed(collapsed) {
+  const container = document.getElementById("split-container");
+  const bibleReader = document.getElementById("bible-reader");
+  const expandBtn = document.getElementById("ai-expand-btn");
+  if (!container) return;
+
+  if (collapsed) {
+    container.classList.add("ai-collapsed");
+    if (bibleReader) bibleReader.style.flex = "1 1 auto";
+  } else {
+    container.classList.remove("ai-collapsed");
+    if (bibleReader) {
+      const savedSplit = localStorage.getItem("bibleCompanion_splitter");
+      bibleReader.style.flex = savedSplit ? `0 0 ${clamp(parseFloat(savedSplit), 20, 80)}%` : "";
+    }
+  }
+  if (expandBtn) expandBtn.classList.toggle("hidden", !collapsed);
+  localStorage.setItem(AI_COLLAPSED_KEY, collapsed ? "1" : "0");
+}
+
+function initAiPanelCollapse() {
+  const collapseBtn = document.getElementById("ai-collapse-btn");
+  const expandBtn = document.getElementById("ai-expand-btn");
+  if (collapseBtn) collapseBtn.addEventListener("click", () => setAiPanelCollapsed(true));
+  if (expandBtn) expandBtn.addEventListener("click", () => setAiPanelCollapsed(false));
+  setAiPanelCollapsed(isAiPanelCollapsed());
 }
 
 function initModelSwitcher() {
@@ -850,6 +877,7 @@ function sendToAIWithIntent(intentKey) {
 async function startApp() {
   initTheme();
   initSplitter();
+  initAiPanelCollapse();
   updateProviderStatus();
   initModelSwitcher();
   populateBookSelect();
@@ -1386,6 +1414,9 @@ async function sendToAI(intentKey, followUpText) {
   const tab = getActiveTab();
   if (isLoading || !tab) return;
 
+  // Auto-expand the panel if the user collapsed it and then asks for commentary
+  if (isAiPanelCollapsed()) setAiPanelCollapsed(false);
+
   const commentaryConfig = getCommentaryModel();
   if (!commentaryConfig) {
     const responseEl = document.getElementById("ai-response");
@@ -1509,7 +1540,7 @@ async function streamAIResponse(provider, responseEl, statusEl, tab, requestBody
 
     headers["Cache-Control"] = "no-cache";
 
-    const response = await fetch(provider.endpoint, {
+    const response = await fetch(chatCompletionsUrl(provider.endpoint), {
       method: "POST",
       headers: { ...headers, "Accept": "text/event-stream" },
       body: JSON.stringify({ ...requestBody, stream: true }),
@@ -1729,10 +1760,10 @@ async function streamAIResponse(provider, responseEl, statusEl, tab, requestBody
 }
 
 async function generateFollowUpQuestions(commentaryText, responseEl) {
-  const smallConfig = getSmallModel();
-  if (!smallConfig) return;
+  const modelConfig = getCommentaryModel();
+  if (!modelConfig) return;
 
-  const provider = smallConfig.provider;
+  const provider = modelConfig.provider;
   const headers = { "Content-Type": "application/json" };
   if (provider.apiKey) {
     headers["Authorization"] = `Bearer ${provider.apiKey}`;
@@ -1741,13 +1772,13 @@ async function generateFollowUpQuestions(commentaryText, responseEl) {
   const prompt = `Read the following Bible commentary carefully. Generate exactly 3 thoughtful follow-up questions a reader might want to ask a theologian about this commentary. Output only the 3 questions, one per line, with no numbering, bullets, or extra text.\n\n${commentaryText}`;
 
   try {
-    console.log("[followup] Generating follow-up questions", { model: smallConfig.modelId, commentaryLength: commentaryText.length });
+    console.log("[followup] Generating follow-up questions", { model: modelConfig.modelId, commentaryLength: commentaryText.length });
 
-    const res = await fetch(provider.endpoint, {
+    const res = await fetch(chatCompletionsUrl(provider.endpoint), {
       method: "POST",
       headers,
       body: JSON.stringify({
-        model: smallConfig.modelId,
+        model: modelConfig.modelId,
         messages: [
           { role: "system", content: "You are a helpful Bible study assistant. Generate concise, thoughtful questions." },
           { role: "user", content: prompt }
@@ -2156,9 +2187,99 @@ function showPrayerStatus(msg) {
   }, 1500);
 }
 
+/* --- Rich clipboard helpers --- */
+
+// Convert markdown to clean, readable plain text (for pasting into
+// plain-text contexts like email bodies). Strips markdown syntax but
+// keeps structure: headings as plain lines, bullets as "\u2022".
+function markdownToPlainText(text) {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map(line => {
+      let l = line.trimEnd();
+      if (isHorizontalRule(l)) return "\u2014".repeat(24);
+      const h = l.match(/^#{1,6}\s+(.+)$/);
+      if (h) return h[1].replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*(.+?)\*/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
+      const b = l.match(/^[\-\*\+]\s+(.+)$/);
+      if (b) return "\u2022 " + stripInlineMarkdown(b[1]);
+      return stripInlineMarkdown(l);
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function stripInlineMarkdown(text) {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/\*(.+?)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1");
+}
+
+// Legacy rich copy for non-secure contexts (e.g. http:// on a LAN host),
+// where navigator.clipboard is unavailable. Selecting a contenteditable
+// node and running execCommand('copy') puts both HTML and plain text on
+// the clipboard, so email clients receive formatted content.
+function legacyRichCopy(htmlContent) {
+  const holder = document.createElement("div");
+  holder.contentEditable = "true";
+  holder.innerHTML = htmlContent;
+  holder.style.position = "fixed";
+  holder.style.left = "-9999px";
+  holder.style.top = "0";
+  document.body.appendChild(holder);
+  const range = document.createRange();
+  range.selectNodeContents(holder);
+  const sel = window.getSelection();
+  const prevRanges = [];
+  for (let i = 0; i < sel.rangeCount; i++) prevRanges.push(sel.getRangeAt(i));
+  sel.removeAllRanges();
+  sel.addRange(range);
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  sel.removeAllRanges();
+  for (const r of prevRanges) sel.addRange(r);
+  document.body.removeChild(holder);
+  return ok;
+}
+
+// Copy rich HTML + plain-text fallback. Returns a promise resolving to true on success.
+async function richCopy(htmlContent, plainText) {
+  if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== "undefined") {
+    try {
+      const item = new ClipboardItem({
+        "text/html": new Blob([htmlContent], { type: "text/html" }),
+        "text/plain": new Blob([plainText], { type: "text/plain" })
+      });
+      await navigator.clipboard.write([item]);
+      return true;
+    } catch {
+      // fall through to legacy copy
+    }
+  }
+  return legacyRichCopy(htmlContent);
+}
+
+function buildEmailHtml(bodyHtml, signature, greeting) {
+  let html = '<div style="font-family: Georgia, \'Times New Roman\', serif; font-size: 14px; line-height: 1.6;">';
+  if (greeting) {
+    html += '<p style="margin-bottom: 12px;">' + escapeHtml(greeting).replace(/\n/g, "<br>") + "</p>";
+  }
+  html += bodyHtml;
+  if (signature) {
+    html += '<p style="margin-top: 16px;">' + escapeHtml(signature).replace(/\n/g, "<br>") + "</p>";
+  }
+  html += "</div>";
+  return html;
+}
+
 async function copyPrayerToClipboard() {
   const textarea = document.getElementById("prayer-textarea");
-  const preview = document.getElementById("prayer-preview");
   const text = textarea.value.trim();
   if (!text) {
     showPrayerStatus("Nothing to copy");
@@ -2166,44 +2287,11 @@ async function copyPrayerToClipboard() {
   }
   const signature = getPrayerSignature();
 
-  // Build formatted HTML from the preview + signature
-  const sigHtml = escapeHtml(signature).replace(/\n/g, "<br>");
-  const htmlContent = preview.innerHTML + "<p>" + sigHtml + "</p>";
-  // Build plain-text fallback: raw markdown + signature
-  const plainText = text + "\n\n" + signature;
+  const htmlContent = buildEmailHtml(renderMarkdown(text), signature, "");
+  const plainText = markdownToPlainText(text) + "\n\n" + signature;
 
-  try {
-    if (navigator.clipboard && navigator.clipboard.write) {
-      // Try writing both HTML and plain text for rich paste support
-      const htmlBlob = new Blob([htmlContent], { type: "text/html" });
-      const textBlob = new Blob([plainText], { type: "text/plain" });
-      const item = new ClipboardItem({
-        "text/html": htmlBlob,
-        "text/plain": textBlob,
-      });
-      await navigator.clipboard.write([item]);
-      showPrayerStatus("Copied");
-      return;
-    }
-    throw new Error("No clipboard API");
-  } catch {
-    // Fallback: plain text only via hidden textarea
-    const ta = document.createElement("textarea");
-    ta.value = plainText;
-    ta.style.position = "fixed";
-    ta.style.left = "-9999px";
-    ta.style.top = "-9999px";
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand("copy");
-      showPrayerStatus("Copied");
-    } catch (e) {
-      showPrayerStatus("Copy failed");
-    } finally {
-      document.body.removeChild(ta);
-    }
-  }
+  const ok = await richCopy(htmlContent, plainText);
+  showPrayerStatus(ok ? "Copied" : "Copy failed");
 }
 
 let isEnhancingPrayer = false;
@@ -2216,12 +2304,12 @@ async function enhancePrayerWithAI() {
     showPrayerStatus("Nothing to enhance");
     return;
   }
-  const prayerConfig = getPrayerModel();
-  if (!prayerConfig) {
+  const modelConfig = getCommentaryModel();
+  if (!modelConfig) {
     showPrayerStatus("No model configured");
     return;
   }
-  const provider = prayerConfig.provider;
+  const provider = modelConfig.provider;
 
   const userPrompt = `PRAYER INPUT:\n\n${text}\n\nPRAY LIST:`;
 
@@ -2230,7 +2318,7 @@ async function enhancePrayerWithAI() {
   showPrayerStatus("Enhancing with AI...");
 
   const requestBody = {
-    model: prayerConfig.modelId,
+    model: modelConfig.modelId,
     messages: [
       { role: "system", content: PRAYER_SYSTEM_PROMPT },
       { role: "user", content: userPrompt }
@@ -2241,7 +2329,7 @@ async function enhancePrayerWithAI() {
 
   console.log("[prayer] AI request body", {
     provider: provider.name,
-    model: prayerConfig.modelId,
+    model: modelConfig.modelId,
     messageCount: requestBody.messages.length,
     systemPromptLength: requestBody.messages[0].content.length,
     userPromptLength: requestBody.messages[1].content.length,
@@ -2267,9 +2355,9 @@ async function enhancePrayerWithAI() {
     }, REQUEST_TIMEOUT);
 
     headers["Cache-Control"] = "no-cache";
-    console.log("[prayer] AI request started", { model: prayerConfig.modelId, textLength: text.length });
+    console.log("[prayer] AI request started", { model: modelConfig.modelId, textLength: text.length });
 
-    const response = await fetch(provider.endpoint, {
+    const response = await fetch(chatCompletionsUrl(provider.endpoint), {
       method: "POST",
       headers: { ...headers, "Accept": "text/event-stream" },
       body: JSON.stringify({ ...requestBody, stream: true }),
@@ -2447,7 +2535,7 @@ async function enhancePrayerWithAI() {
         streamedChunks,
         fullTextLength: fullText.length,
         reasoningBufferLength: reasoningBuffer.length,
-        model: prayerConfig.modelId,
+        model: modelConfig.modelId,
         endpoint: provider.endpoint,
         contentType
       });
@@ -2505,7 +2593,7 @@ function updateUndoButton() {
   undoBtn.disabled = textarea.dataset.originalText === undefined;
 }
 
-function sendPrayerEmail() {
+async function sendPrayerEmail() {
   const tab = getActivePrayerTab();
   if (!tab || !tab.recipients || !tab.recipients.trim()) {
     showPrayerStatus("No recipients configured");
@@ -2513,7 +2601,6 @@ function sendPrayerEmail() {
   }
 
   const textarea = document.getElementById("prayer-textarea");
-  const preview = document.getElementById("prayer-preview");
   const text = textarea.value.trim();
   if (!text) {
     showPrayerStatus("Nothing to copy");
@@ -2523,41 +2610,15 @@ function sendPrayerEmail() {
   const greeting = getEmailGreeting();
   const subject = getEmailSubject();
 
-  let htmlContent = "";
-  if (greeting) {
-    htmlContent += "<div>" + escapeHtml(greeting).replace(/\n/g, "<br>") + "</div>";
-  }
-  htmlContent += preview.innerHTML.trim();
-  htmlContent = htmlContent.replace(/<(h[1-6])>/g, "<br><$1>");
-  htmlContent += "<br><p>" + escapeHtml(signature).replace(/\n/g, "<br>") + "</p>";
-  const spacedText = text.replace(/^#+\s/gm, "\n$&").trim();
-  const plainText = (greeting ? greeting + "\n" : "") + spacedText + "\n" + signature;
+  const bodyHtml = renderMarkdown(text)
+    .replace(/<(h[1-6])>/g, "<br><$1>")
+    .replace(/<\/(h[1-6])>/g, "</$1><br>");
+  const htmlContent = buildEmailHtml(bodyHtml, signature, greeting);
+  const plainText = (greeting ? greeting + "\n\n" : "") + markdownToPlainText(text) + "\n\n" + signature;
 
   try {
-    if (navigator.clipboard && navigator.clipboard.write) {
-      const htmlBlob = new Blob([htmlContent], { type: "text/html" });
-      const textBlob = new Blob([plainText], { type: "text/plain" });
-      const item = new ClipboardItem({
-        "text/html": htmlBlob,
-        "text/plain": textBlob,
-      });
-      navigator.clipboard.write([item]);
-    } else {
-      const ta = document.createElement("textarea");
-      ta.value = plainText;
-      ta.style.position = "fixed";
-      ta.style.left = "-9999px";
-      ta.style.top = "-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-      } catch (e) {
-        showPrayerStatus("Copy failed");
-      } finally {
-        document.body.removeChild(ta);
-      }
-    }
+    const ok = await richCopy(htmlContent, plainText);
+    if (!ok) showPrayerStatus("Copy failed");
   } catch {
     showPrayerStatus("Copy failed");
   }
@@ -2861,7 +2922,7 @@ async function generateQuiz() {
   }
 
   try {
-    const res = await fetch(provider.endpoint, {
+    const res = await fetch(chatCompletionsUrl(provider.endpoint), {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -3229,7 +3290,7 @@ Respond in this exact format:
 CORRECT: [yes or no]
 EXPLANATION: [1-2 sentences explaining why, and what the key points should have been]`;
 
-  const res = await fetch(provider.endpoint, {
+  const res = await fetch(chatCompletionsUrl(provider.endpoint), {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -3649,19 +3710,19 @@ async function enhanceNotesWithAI() {
     showNotesStatus("Nothing to enhance");
     return;
   }
-  const prayerConfig = getPrayerModel();
-  if (!prayerConfig) {
+  const modelConfig = getCommentaryModel();
+  if (!modelConfig) {
     showNotesStatus("No model configured");
     return;
   }
-  const provider = prayerConfig.provider;
+  const provider = modelConfig.provider;
 
   textarea.dataset.originalText = textarea.value;
   isEnhancingNotes = true;
   showNotesStatus("Enhancing with AI...");
 
   const requestBody = {
-    model: prayerConfig.modelId,
+    model: modelConfig.modelId,
     messages: [
       { role: "system", content: NOTES_ENHANCE_SYSTEM },
       { role: "user", content: text }
@@ -3685,7 +3746,7 @@ async function enhanceNotesWithAI() {
       abortController.abort();
     }, REQUEST_TIMEOUT);
 
-    const response = await fetch(provider.endpoint, {
+    const response = await fetch(chatCompletionsUrl(provider.endpoint), {
       method: "POST",
       headers: { ...headers, "Accept": "text/event-stream" },
       body: JSON.stringify({ ...requestBody, stream: true }),
