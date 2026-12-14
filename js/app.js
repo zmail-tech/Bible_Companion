@@ -441,16 +441,25 @@ window.updateProviderStatus = updateProviderStatus;
 function updateProviderStatus() {
   const model = getCommentaryModel();
   const el = document.getElementById("provider-status");
+  const select = document.getElementById("header-model-select");
   if (!el) return;
 
   if (!model) {
-    el.innerHTML = `<span class="provider-status-dot"></span><span>No model configured</span>`;
-    return;
+    el.innerHTML = `<span class="provider-status-dot unset"></span>`;
+    el.title = "No model configured \u2014 open Settings > Models";
+  } else {
+    const display = model.provider.name + " / " + model.modelId;
+    el.innerHTML = `<span class="provider-status-dot"></span>`;
+    el.title = `Current model: ${display}`;
   }
 
-  const display = model.provider.name + " / " + model.modelId;
-  el.innerHTML = `<span class="provider-status-dot"></span><span>${display}</span>`;
-  el.title = `Model: ${display}`;
+  // Re-sync the header select when the model was changed from the settings modal
+  if (select) {
+    const current = getSettings().commentaryModel || "";
+    if ([...select.options].some(o => o.value === current)) {
+      select.value = current;
+    }
+  }
 }
 
 /* --- Splitter --- */
@@ -533,20 +542,17 @@ function initAiPanelCollapse() {
 }
 
 function initModelSwitcher() {
-  const switcher = document.querySelector(".model-switcher");
   const select = document.getElementById("header-model-select");
-  if (!switcher || !select) return;
+  if (!select) return;
 
-  function populateDropdown() {
-    const models = buildAggregatedModelList();
-    select.innerHTML = "";
-    if (models.length === 0) {
-      const opt = document.createElement("option");
-      opt.textContent = "No models — open Settings to refresh";
-      opt.disabled = true;
-      select.appendChild(opt);
-      return;
-    }
+  const models = buildAggregatedModelList();
+  select.innerHTML = "";
+  if (models.length === 0) {
+    const opt = document.createElement("option");
+    opt.textContent = "No models \u2014 open Settings to refresh";
+    opt.disabled = true;
+    select.appendChild(opt);
+  } else {
     for (const m of models) {
       const opt = document.createElement("option");
       opt.value = m.providerId + "::" + m.modelId;
@@ -556,29 +562,10 @@ function initModelSwitcher() {
     select.value = getSettings().commentaryModel || "";
   }
 
-  populateDropdown();
-
-  switcher.addEventListener("click", (e) => {
-    e.stopPropagation();
-    switcher.classList.toggle("open");
-  });
-
   select.addEventListener("change", () => {
-    const value = select.value;
-    if (value) {
-      setCommentaryModel(value);
-      if (window.updateProviderStatus) window.updateProviderStatus();
-    }
-    switcher.classList.remove("open");
-  });
-
-  select.addEventListener("click", (e) => {
-    e.stopPropagation();
-  });
-
-  document.addEventListener("click", (e) => {
-    if (!switcher.contains(e.target)) {
-      switcher.classList.remove("open");
+    if (select.value) {
+      setCommentaryModel(select.value);
+      updateProviderStatus();
     }
   });
 }
