@@ -1418,7 +1418,51 @@ function getChapterText() {
 }
 
 function updateSendButtonState() {
-  // No-op: send-to-ai button removed, replaced with intent grid
+  // Keep the Review tab's "Use Selected Verses" button in sync with the
+  // Bible's click-to-highlight selection (per-tab selectedVerses set).
+  const btn = document.getElementById("review-use-selection-btn");
+  if (!btn) return;
+  const tab = getActiveTab();
+  const has = !!(tab && tab.selectedVerses && tab.selectedVerses.size > 0);
+  btn.disabled = !has;
+  btn.title = has
+    ? "Fill the review form from the highlighted verses"
+    : "Click verses in the Bible to highlight them first (Shift-click selects a range)";
+}
+
+function buildVerseRangeString(verseSet) {
+  const sorted = Array.from(verseSet).sort((a, b) => a - b);
+  if (sorted.length === 0) return "";
+  const parts = [];
+  let runStart = sorted[0];
+  let prev = sorted[0];
+  for (let i = 1; i <= sorted.length; i++) {
+    const v = sorted[i];
+    if (v === prev + 1) { prev = v; continue; }
+    parts.push(runStart === prev ? String(runStart) : `${runStart}-${prev}`);
+    if (i < sorted.length) { runStart = v; prev = v; }
+  }
+  return parts.join(",");
+}
+
+function useSelectedVersesForReview() {
+  const errEl = document.getElementById("review-error");
+  const tab = getActiveTab();
+  if (!tab || !tab.selectedVerses || tab.selectedVerses.size === 0) {
+    if (errEl) {
+      errEl.textContent = "No verses highlighted. Click verses in the Bible (Shift-click for a range, Ctrl-click to add more) to select them.";
+      errEl.style.display = "block";
+      setTimeout(() => { errEl.style.display = "none"; }, 5000);
+    }
+    return;
+  }
+  const rangeStr = buildVerseRangeString(tab.selectedVerses);
+  let idx = reviewPassages.findIndex(p => !p.book && !p.chapter && !p.verses);
+  if (idx === -1) idx = 0;
+  reviewPassages[idx] = { book: tab.book, chapter: String(tab.chapter), verses: rangeStr };
+  renderPassageSlots();
+  updateGenerateButtonState();
+  if (errEl) errEl.style.display = "none";
 }
 
 // --- LLM Integration ---
@@ -2647,8 +2691,8 @@ async function sendPrayerEmail() {
   }
 
   const mailtoUrl = `mailto:${encodeURIComponent(tab.recipients)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(sanitizeHtml(plainText))}`;
-  window.location.href = mailtoUrl;
-  showPrayerStatus("Prayer list copied to clipboard. Opening email client...");
+  window.open(mailtoUrl, "_blank");
+  showPrayerStatus("Prayer list copied to clipboard. Opening email...");
 }
 
 /* --- Review Mode --- */
@@ -2711,10 +2755,17 @@ function renderPassageSlots() {
   });
 }
 
+function parseVersesToRange(str) {
+  const m = String(str || "").trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+  if (!m) return { start: "", end: "" };
+  return { start: m[1], end: m[2] || m[1] };
+}
+
 function createPassageSlot(passage, index) {
   const slot = document.createElement("div");
   slot.className = "passage-entry";
 
+  // Row 1: book select + remove
   const bookSelect = document.createElement("select");
   bookSelect.className = "passage-book-select";
   bookSelect.innerHTML = '<option value="">Book</option>';
@@ -2725,14 +2776,24 @@ function createPassageSlot(passage, index) {
     if (passage.book === book) opt.selected = true;
     bookSelect.appendChild(opt);
   }
-  bookSelect.addEventListener("change", () => {
-    reviewPassages[index].book = bookSelect.value;
-    reviewPassages[index].chapter = "";
-    reviewPassages[index].verses = "";
-    updateChapterOptions(bookSelect, chapterSelect);
-    updateVerseHint(verseInput);
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "btn-secondary passage-remove-btn";
+  removeBtn.textContent = "✕";
+  removeBtn.title = "Remove this passage";
+  removeBtn.addEventListener("click", () => {
+    reviewPassages.splice(index, 1);
+    if (reviewPassages.length === 0) {
+      reviewPassages.push({ book: "", chapter: "", verses: "" });
+    }
+    renderPassageSlots();
     updateGenerateButtonState();
   });
+
+  // Row 2: chapter + verse start/end (declared before handlers reference them)
+  const rowRange = document.createElement("div");
+  rowRange.className = "passage-row-range";
 
   const chapterSelect = document.createElement("select");
   chapterSelect.className = "passage-chapter-select";
@@ -2747,48 +2808,77 @@ function createPassageSlot(passage, index) {
       chapterSelect.appendChild(opt);
     }
   }
+
+  const initRange = parseVersesToRange(passage.verses);
+  const startInput = document.createElement("input");
+  startInput.type = "number";
+  startInput.className = "passage-verse-input";
+  startInput.min = "1";
+  startInput.placeholder = "Start";
+  startInput.value = initRange.start;
+
+  const dash = document.createElement("span");
+  dash.className = "passage-range-dash";
+  dash.textContent = "–";
+
+  const endInput = document.createElement("input");
+  endInput.type = "number";
+  endInput.className = "passage-verse-input";
+  endInput.min = "1";
+  endInput.placeholder = "End";
+  endInput.value = initRange.end;
+
+  const syncRange = () => {
+    const p = reviewPassages[index];
+    const start = parseInt(startInput.value, 10);
+    const endRaw = parseInt(endInput.value, 10);
+    if (isNaN(start)) {
+      p.verses = "";
+      updateGenerateButtonState();
+      return;
+    }
+    const end = (isNaN(endRaw) || endRaw < start) ? start : endRaw;
+    p.verses = start === end ? String(start) : `${start}-${end}`;
+    updateGenerateButtonState();
+  };
+  startInput.addEventListener("input", syncRange);
+  endInput.addEventListener("input", syncRange);
+
+  bookSelect.addEventListener("change", () => {
+    const p = reviewPassages[index];
+    p.book = bookSelect.value;
+    p.chapter = "";
+    p.verses = "";
+    chapterSelect.value = "";
+    startInput.value = "";
+    endInput.value = "";
+    updateChapterOptions(p.book, chapterSelect);
+    updateVerseRangeHint(chapterSelect, startInput, endInput);
+    updateGenerateButtonState();
+  });
+
   chapterSelect.addEventListener("change", () => {
     reviewPassages[index].chapter = chapterSelect.value;
-    updateVerseHint(verseInput);
+    updateVerseRangeHint(chapterSelect, startInput, endInput);
     updateGenerateButtonState();
   });
 
-  const verseInput = document.createElement("input");
-  verseInput.type = "text";
-  verseInput.className = "passage-verse-input";
-  verseInput.placeholder = "Verses (e.g. 1-5, 3,7)";
-  verseInput.value = passage.verses || "";
-  verseInput.addEventListener("input", () => {
-    reviewPassages[index].verses = verseInput.value;
-    updateGenerateButtonState();
-  });
-
-  const removeBtn = document.createElement("button");
-  removeBtn.type = "button";
-  removeBtn.className = "btn-secondary passage-remove-btn";
-  removeBtn.textContent = "Remove";
-  removeBtn.addEventListener("click", () => {
-    reviewPassages.splice(index, 1);
-    if (reviewPassages.length === 0) {
-      reviewPassages.push({ book: "", chapter: "", verses: "" });
-    }
-    renderPassageSlots();
-    updateGenerateButtonState();
-  });
+  rowRange.appendChild(chapterSelect);
+  rowRange.appendChild(startInput);
+  rowRange.appendChild(dash);
+  rowRange.appendChild(endInput);
 
   slot.appendChild(bookSelect);
-  slot.appendChild(chapterSelect);
-  slot.appendChild(verseInput);
   slot.appendChild(removeBtn);
+  slot.appendChild(rowRange);
 
-  updateVerseHint(verseInput);
+  updateVerseRangeHint(chapterSelect, startInput, endInput);
 
   return slot;
 }
 
-function updateChapterOptions(bookSelect, chapterSelect) {
+function updateChapterOptions(book, chapterSelect) {
   chapterSelect.innerHTML = '<option value="">Chapter</option>';
-  const book = bookSelect.value;
   if (!book) return;
   const maxCh = getChaptersForBook(book);
   for (let c = 1; c <= maxCh; c++) {
@@ -2799,20 +2889,22 @@ function updateChapterOptions(bookSelect, chapterSelect) {
   }
 }
 
-function updateVerseHint(verseInput) {
-  const slot = verseInput.parentElement;
-  const bookSelect = slot.querySelector(".passage-book-select");
-  const chapterSelect = slot.querySelector(".passage-chapter-select");
-  const book = bookSelect.value;
+function updateVerseRangeHint(chapterSelect, startInput, endInput) {
+  const entry = chapterSelect.closest(".passage-entry");
+  const bookSelect = entry ? entry.querySelector(".passage-book-select") : null;
+  const book = bookSelect ? bookSelect.value : "";
   const chapter = chapterSelect.value;
-  let hint = "Verses (e.g. 1-5, 3,7)";
+  let hint = "Verse numbers";
   if (book && chapter) {
     const verses = getChapter(book, parseInt(chapter, 10));
     if (verses && verses.length > 0) {
-      hint = `Verses (1-${verses.length}, e.g. 1-5, 3,7)`;
+      hint = `Verses 1–${verses.length}`;
+      startInput.max = String(verses.length);
+      endInput.max = String(verses.length);
     }
   }
-  verseInput.placeholder = hint;
+  startInput.title = hint;
+  endInput.title = hint;
 }
 
 function updateGenerateButtonState() {
@@ -3459,6 +3551,11 @@ function initReviewMode() {
     generateQuizBtn.addEventListener("click", generateQuiz);
   }
 
+  const useSelectionBtn = document.getElementById("review-use-selection-btn");
+  if (useSelectionBtn) {
+    useSelectionBtn.addEventListener("click", useSelectedVersesForReview);
+  }
+
   if (submitBtn) {
     submitBtn.addEventListener("click", submitQuizAnswer);
   }
@@ -3524,6 +3621,7 @@ function initPrayerMode() {
   if (undoBtn) undoBtn.addEventListener("click", undoPrayerEnhancement);
 
   hydratePrayerTabsFromState(serverState ? serverState.prayerTabs : null);
+  updateRecipientsButton();
 
   let saveTimeout = null;
   prayerTextarea.addEventListener("input", () => {
