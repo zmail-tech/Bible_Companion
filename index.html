@@ -475,15 +475,20 @@
       </div>
       <div style="padding: 1.25rem;">
         <div class="form-group">
-          <label for="recipients-textarea">Email Addresses</label>
-          <textarea id="recipients-textarea" rows="4" style="width: 100%; resize: vertical; background: var(--bible-bg); border-top: 2px solid var(--bevel-dark); border-left: 2px solid var(--bevel-dark); border-bottom: 2px solid var(--bevel-light); border-right: 2px solid var(--bevel-light); color: var(--text-primary); padding: 0.5rem 0.625rem; font-size: 0.875rem; font-family: &quot;Times New Roman&quot;, Times, Georgia, serif;" placeholder="Enter comma-separated email addresses"></textarea>
-          <small class="form-hint">Enter comma-separated emails, or add one at a time below.</small>
+          <label>Recipients</label>
+          <div class="recipients-col-heads">
+            <span>Name</span>
+            <span>Email</span>
+            <span></span>
+          </div>
+          <div id="recipients-rows" class="recipients-rows"></div>
+          <div class="recipients-input-row" style="margin-top: 0.5rem;">
+            <input type="text" id="recipients-single-input" placeholder="Add email(s) — separate multiples with commas" style="flex: 1; min-width: 0; padding: 0.5rem 0.625rem; font-size: 0.875rem; background: var(--bible-bg); color: var(--text-primary); border-top: 2px solid var(--bevel-dark); border-left: 2px solid var(--bevel-dark); border-bottom: 2px solid var(--bevel-light); border-right: 2px solid var(--bevel-light); font-family: &quot;Times New Roman&quot;, Times, Georgia, serif;" />
+            <button type="button" id="recipients-add-btn" class="btn-primary" style="margin-left: 0.5rem; white-space: nowrap;">Add</button>
+          </div>
+          <small class="form-hint">Add a name for each address so you always know who it belongs to. Names are for your reference only.</small>
+          <div id="recipients-error" class="status-message error"></div>
         </div>
-        <div class="recipients-input-row" style="margin-bottom: 0.75rem;">
-          <input type="email" id="recipients-single-input" placeholder="Add one email" style="flex: 1; min-width: 0; padding: 0.5rem 0.625rem; font-size: 0.875rem; background: var(--bible-bg); color: var(--text-primary); border-top: 2px solid var(--bevel-dark); border-left: 2px solid var(--bevel-dark); border-bottom: 2px solid var(--bevel-light); border-right: 2px solid var(--bevel-light); font-family: &quot;Times New Roman&quot;, Times, Georgia, serif;" />
-          <button type="button" id="recipients-add-btn" class="btn-primary" style="margin-left: 0.5rem; white-space: nowrap;">Add</button>
-        </div>
-        <div id="recipients-list" class="recipients-list"></div>
         <div class="form-actions">
           <button type="button" id="recipients-cancel-btn" class="btn-secondary">Cancel</button>
           <button type="button" id="recipients-save-btn" class="btn-primary">Save</button>

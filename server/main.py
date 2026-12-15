@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import db
 from auth import (clear_session, create_session, get_current_user,
@@ -293,7 +293,7 @@ async def get_state(user: dict = Depends(get_current_user)):
         )
         tabs_meta = await get_user_data(conn, user["id"], "tabs", {}) or {}
         prayer_rows = await conn.fetch(
-            "SELECT tab_id, name, content, recipients FROM prayer_tabs WHERE user_id = $1 ORDER BY position, tab_id",
+            "SELECT tab_id, name, content, recipients, recipient_list FROM prayer_tabs WHERE user_id = $1 ORDER BY position, tab_id",
             user["id"],
         )
         prayer_meta = await get_user_data(conn, user["id"], "prayertabs", {}) or {}
@@ -310,7 +310,8 @@ async def get_state(user: dict = Depends(get_current_user)):
         },
         "prayerTabs": {
             "tabs": [{"id": r["tab_id"], "name": r["name"], "content": r["content"],
-                      "recipients": r["recipients"]} for r in prayer_rows],
+                      "recipients": r["recipients"],
+                      "recipientList": r["recipient_list"] or []} for r in prayer_rows],
             "activePrayerTabId": prayer_meta.get("activePrayerTabId"),
             "nextPrayerTabId": prayer_meta.get("nextPrayerTabId"),
         },
@@ -387,10 +388,12 @@ async def put_tabs(body: TabsBody, user: dict = Depends(get_current_user)):
 
 
 class PrayerTab(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
     id: int
     name: str = ""
     content: str = ""
     recipients: str = ""
+    recipient_list: list = Field(default_factory=list, validation_alias="recipientList")
 
 
 class PrayerTabsBody(BaseModel):
@@ -407,10 +410,11 @@ async def put_prayer_tabs(body: PrayerTabsBody, user: dict = Depends(get_current
             for i, t in enumerate(body.tabs):
                 await conn.execute(
                     """
-                    INSERT INTO prayer_tabs (user_id, tab_id, name, content, recipients, position, updated_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, now())
+                    INSERT INTO prayer_tabs (user_id, tab_id, name, content, recipients, recipient_list, position, updated_at)
+                    VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, now())
                     """,
-                    user["id"], t.id, t.name, t.content, t.recipients, i,
+                    user["id"], t.id, t.name, t.content, t.recipients,
+                    json.dumps(t.recipient_list), i,
                 )
             await put_user_data(conn, user["id"], "prayertabs",
                                 {"activePrayerTabId": body.activePrayerTabId,
