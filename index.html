@@ -41,18 +41,6 @@
           </svg>
           <span>Prayer</span>
         </button>
-        <button id="mode-review-tab" class="mode-tab" aria-label="Review Mode">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-          </svg>
-          <span>Review</span>
-        </button>
-        <button id="mode-notes-tab" class="mode-tab" aria-label="Notes">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
-          </svg>
-          <span>Notes</span>
-        </button>
       </div>
       <div id="tab-bar"></div>
       <div id="split-container">
@@ -171,96 +159,9 @@
           </div>
         </section>
 
-        <section id="review-panel" class="review-panel hidden">
-          <div id="review-setup" class="review-setup">
-            <h2 class="review-title">Review — Quiz from Bible Passages</h2>
-            <p class="review-subtitle">Select one or more passages, then generate an AI-powered quiz.</p>
-            <div id="passage-slots" class="passage-slots"></div>
-            <div class="review-setup-actions">
-              <button id="add-passage-btn" class="btn-secondary">+ Add Passage</button>
-              <div class="quiz-count-group">
-                <label for="quiz-mc-input">MC Questions:</label>
-                <input type="number" id="quiz-mc-input" class="quiz-count-input" min="0" max="50" value="5" />
-              </div>
-              <div class="quiz-count-group">
-                <label for="quiz-short-input">Short-Form:</label>
-                <input type="number" id="quiz-short-input" class="quiz-count-input" min="0" max="20" value="2" />
-              </div>
-              <button id="generate-quiz-btn" class="btn-primary" disabled>Generate Quiz</button>
-            </div>
-            <div id="review-error" class="review-error" style="display:none;"></div>
-          </div>
-          <div id="review-quiz" class="review-quiz" style="display:none;">
-            <div class="quiz-header">
-              <div id="quiz-progress" class="quiz-progress"></div>
-              <button id="quiz-reset-btn" class="btn-secondary" title="Back to passage selection">Reset</button>
-            </div>
-            <div id="quiz-card" class="quiz-card">
-              <div id="quiz-question" class="quiz-question"></div>
-              <div id="quiz-choices" class="quiz-choices"></div>
-              <div id="quiz-short-answer" class="quiz-short-answer" style="display:none;">
-                <textarea id="short-answer-textarea" class="quiz-answer-input" placeholder="Type your answer..." rows="4"></textarea>
-              </div>
-              <div id="quiz-result" class="quiz-result" style="display:none;"></div>
-              <div class="quiz-actions">
-                <button id="quiz-submit-btn" class="btn-primary">Submit Answer</button>
-                <button id="quiz-next-btn" class="btn-secondary" style="display:none;">Next Question</button>
-                <button id="quiz-restart-btn" class="btn-secondary" style="display:none;">New Quiz</button>
-              </div>
-            </div>
-            <div id="quiz-score-summary" class="score-summary" style="display:none;"></div>
-          </div>
-        </section>
-
-        <section id="notes-panel" class="notes-panel hidden">
-          <div id="notes-toolbar">
-            <span class="notes-toolbar-hint">Supported: # headings, **bold**, *italic*, - bullets, `code`, ```code blocks```</span>
-            <div class="notes-toolbar-actions">
-              <button id="enhance-notes-btn" class="btn-secondary enhance-btn" title="Enhance with AI">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v1m0 16v1m-9-9h1m16 0h1m-2.636-6.364l-.707.707M6.343 17.657l-.707.707M18.364 18.364l-.707-.707M6.343 6.343l-.707-.707"/>
-                  <circle cx="12" cy="12" r="3"/>
-                </svg>
-                Enhance with AI
-              </button>
-              <button id="undo-notes-btn" class="btn-secondary enhance-btn" title="Undo enhancement" disabled>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="1 4 1 10 7 10"></polyline>
-                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-                </svg>
-                Undo
-              </button>
-              <button id="preview-notes-btn" class="btn-secondary enhance-btn" title="Preview formatted note">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-                </svg>
-                Preview
-              </button>
-            </div>
-          </div>
-          <textarea id="notes-textarea" class="notes-textarea" placeholder="Write your notes here..."></textarea>
-          <div class="notes-footer">
-            <span id="notes-status" class="notes-status"></span>
-            <button id="notes-save-btn" class="btn-secondary" title="Save note">Save</button>
-            <button id="notes-copy-btn" class="btn-secondary" title="Copy note text">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              Copy
-            </button>
-            <button id="notes-export-btn" class="btn-secondary" title="Export note as .md file">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-              </svg>
-              Export
-            </button>
-          </div>
-        </section>
-
         <section id="ai-panel">
           <div id="ai-header">
-            <h2>AI Commentary</h2>
+            <h2 id="ai-panel-title">AI Commentary</h2>
             <div class="ai-header-right">
               <span id="ai-status"></span>
               <button id="bible-expand-btn" class="ai-expand-btn hidden" aria-label="Show Bible text" title="Show Bible text">
@@ -285,11 +186,103 @@
               </button>
             </div>
           </div>
-          <div id="ai-response"></div>
-          <div id="ai-input-area">
-            <textarea id="ai-input" placeholder="Type a follow-up prompt..." rows="1"></textarea>
-            <button id="ai-send-btn" aria-label="Send follow-up">Send</button>
+          <div id="sidebar-tabs" class="sidebar-tabs" role="tablist" aria-label="Sidebar panels">
+            <button id="sidebar-tab-commentary" class="sidebar-tab active" role="tab" aria-selected="true">AI Commentary</button>
+            <button id="sidebar-tab-review" class="sidebar-tab" role="tab" aria-selected="false">Review</button>
+            <button id="sidebar-tab-notes" class="sidebar-tab" role="tab" aria-selected="false">Notes</button>
           </div>
+          <div id="ai-tab-commentary" class="sidebar-tab-pane active">
+            <div id="ai-response"></div>
+            <div id="ai-input-area">
+              <textarea id="ai-input" placeholder="Type a follow-up prompt..." rows="1"></textarea>
+              <button id="ai-send-btn" aria-label="Send follow-up">Send</button>
+            </div>
+          </div>
+          <section id="review-panel" class="review-panel hidden">
+            <div id="review-setup" class="review-setup">
+              <h2 class="review-title">Review — Quiz from Bible Passages</h2>
+              <p class="review-subtitle">Select one or more passages, then generate an AI-powered quiz.</p>
+              <div id="passage-slots" class="passage-slots"></div>
+              <div class="review-setup-actions">
+                <button id="add-passage-btn" class="btn-secondary">+ Add Passage</button>
+                <div class="quiz-count-group">
+                  <label for="quiz-mc-input">MC Questions:</label>
+                  <input type="number" id="quiz-mc-input" class="quiz-count-input" min="0" max="50" value="5" />
+                </div>
+                <div class="quiz-count-group">
+                  <label for="quiz-short-input">Short-Form:</label>
+                  <input type="number" id="quiz-short-input" class="quiz-count-input" min="0" max="20" value="2" />
+                </div>
+                <button id="generate-quiz-btn" class="btn-primary" disabled>Generate Quiz</button>
+              </div>
+              <div id="review-error" class="review-error" style="display:none;"></div>
+            </div>
+            <div id="review-quiz" class="review-quiz" style="display:none;">
+              <div class="quiz-header">
+                <div id="quiz-progress" class="quiz-progress"></div>
+                <button id="quiz-reset-btn" class="btn-secondary" title="Back to passage selection">Reset</button>
+              </div>
+              <div id="quiz-card" class="quiz-card">
+                <div id="quiz-question" class="quiz-question"></div>
+                <div id="quiz-choices" class="quiz-choices"></div>
+                <div id="quiz-short-answer" class="quiz-short-answer" style="display:none;">
+                  <textarea id="short-answer-textarea" class="quiz-answer-input" placeholder="Type your answer..." rows="4"></textarea>
+                </div>
+                <div id="quiz-result" class="quiz-result" style="display:none;"></div>
+                <div class="quiz-actions">
+                  <button id="quiz-submit-btn" class="btn-primary">Submit Answer</button>
+                  <button id="quiz-next-btn" class="btn-secondary" style="display:none;">Next Question</button>
+                  <button id="quiz-restart-btn" class="btn-secondary" style="display:none;">New Quiz</button>
+                </div>
+              </div>
+              <div id="quiz-score-summary" class="score-summary" style="display:none;"></div>
+            </div>
+          </section>
+          <section id="notes-panel" class="notes-panel hidden">
+            <div id="notes-toolbar">
+              <span class="notes-toolbar-hint">Supported: # headings, **bold**, *italic*, - bullets, `code`, ```code blocks```</span>
+              <div class="notes-toolbar-actions">
+                <button id="enhance-notes-btn" class="btn-secondary enhance-btn" title="Enhance with AI">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v1m0 16v1m-9-9h1m16 0h1m-2.636-6.364l-.707.707M6.343 17.657l-.707.707M18.364 18.364l-.707-.707M6.343 6.343l-.707-.707"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  Enhance with AI
+                </button>
+                <button id="undo-notes-btn" class="btn-secondary enhance-btn" title="Undo enhancement" disabled>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="1 4 1 10 7 10"></polyline>
+                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                  </svg>
+                  Undo
+                </button>
+                <button id="preview-notes-btn" class="btn-secondary enhance-btn" title="Preview formatted note">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  Preview
+                </button>
+              </div>
+            </div>
+            <textarea id="notes-textarea" class="notes-textarea" placeholder="Write your notes here..."></textarea>
+            <div class="notes-footer">
+              <span id="notes-status" class="notes-status"></span>
+              <button id="notes-save-btn" class="btn-secondary" title="Save note">Save</button>
+              <button id="notes-copy-btn" class="btn-secondary" title="Copy note text">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                Copy
+              </button>
+              <button id="notes-export-btn" class="btn-secondary" title="Export note as .md file">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Export
+              </button>
+            </div>
+          </section>
         </section>
       </div>
     </main>

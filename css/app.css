@@ -1107,6 +1107,121 @@ header#app-header {
   font-family: "Times New Roman", Times, Georgia, serif;
 }
 
+/* --- Sidebar tabs (AI Commentary / Review / Notes) --- */
+
+.sidebar-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0.35rem 0.5rem;
+  background: var(--navy);
+  border-bottom: 2px solid var(--gold);
+  flex-shrink: 0;
+}
+
+.sidebar-tab {
+  flex: 1;
+  padding: 0.35rem 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--gold-light);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-tab:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sidebar-tab.active {
+  color: var(--navy);
+  background: var(--gold-light);
+  border-color: var(--gold);
+}
+
+/* Commentary pane wrapper (response area + follow-up input) */
+.sidebar-tab-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Review & Notes panels now live inside the sidebar:
+   tighter padding, sidebar background, full-width controls */
+#ai-panel .review-panel {
+  background: var(--ai-bg);
+  padding: 0.75rem;
+}
+
+#ai-panel .review-setup {
+  max-width: none;
+  margin: 0;
+}
+
+#ai-panel .review-title {
+  font-size: 1rem;
+}
+
+#ai-panel .review-subtitle {
+  font-size: 0.78rem;
+  margin-bottom: 0.75rem;
+}
+
+#ai-panel .review-setup-actions {
+  flex-wrap: wrap;
+}
+
+#ai-panel .review-setup-actions button {
+  flex: 1 1 auto;
+}
+
+#ai-panel .passage-book-select {
+  flex: 1 1 100%;
+}
+
+#ai-panel .passage-chapter-select,
+#ai-panel .passage-verse-input {
+  flex: 1;
+}
+
+#ai-panel .notes-panel {
+  background: var(--ai-bg);
+}
+
+#notes-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--parchment);
+  border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0;
+}
+
+#notes-toolbar .notes-toolbar-hint {
+  font-size: 0.65rem;
+}
+
+#notes-toolbar .notes-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+#notes-toolbar .notes-toolbar-actions button {
+  font-size: 0.72rem;
+  padding: 0.25rem 0.5rem;
+}
+
 #ai-response {
   flex: 1;
   overflow-y: auto;
