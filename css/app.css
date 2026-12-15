@@ -1041,6 +1041,19 @@ header#app-header {
   display: none;
 }
 
+/* Hidden bible text: the commentary panel takes the full width */
+#split-container.bible-collapsed #bible-reader,
+#split-container.bible-collapsed #splitter {
+  display: none;
+}
+
+/* While the commentary is full-screen there is nothing left to collapse,
+   so both collapse affordances retreat and "Show Bible" takes their place */
+#split-container.bible-collapsed #ai-collapse-btn,
+#split-container.bible-collapsed #bible-collapse-btn {
+  display: none;
+}
+
 .ai-header-right {
   display: flex;
   align-items: center;
@@ -1055,6 +1068,10 @@ header#app-header {
   padding: 0.15rem 0.3rem;
   display: flex;
   align-items: center;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  letter-spacing: 0.03em;
   border-radius: 3px;
 }
 
@@ -3060,6 +3077,11 @@ header#app-header {
     flex: none;
     max-height: 45vh;
     min-width: unset;
+  }
+
+  #split-container.bible-collapsed #ai-panel {
+    flex: 1;
+    max-height: none;
   }
 
   #navigation-bar {

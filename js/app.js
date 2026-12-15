@@ -520,6 +520,8 @@ function setAiPanelCollapsed(collapsed) {
   if (!container) return;
 
   if (collapsed) {
+    // Full-screen commentary and full-screen Bible are mutually exclusive
+    if (isBibleCollapsed()) setBibleCollapsed(false);
     container.classList.add("ai-collapsed");
     if (bibleReader) bibleReader.style.flex = "1 1 auto";
   } else {
@@ -539,6 +541,41 @@ function initAiPanelCollapse() {
   if (collapseBtn) collapseBtn.addEventListener("click", () => setAiPanelCollapsed(true));
   if (expandBtn) expandBtn.addEventListener("click", () => setAiPanelCollapsed(false));
   setAiPanelCollapsed(isAiPanelCollapsed());
+}
+
+const BIBLE_COLLAPSED_KEY = "bibleCompanion_bibleCollapsed";
+
+function isBibleCollapsed() {
+  return localStorage.getItem(BIBLE_COLLAPSED_KEY) === "1";
+}
+
+function setBibleCollapsed(collapsed) {
+  const container = document.getElementById("split-container");
+  const bibleReader = document.getElementById("bible-reader");
+  const expandBtn = document.getElementById("bible-expand-btn");
+  if (!container) return;
+
+  if (collapsed) {
+    // Full-screen commentary and full-screen Bible are mutually exclusive
+    if (isAiPanelCollapsed()) setAiPanelCollapsed(false);
+    container.classList.add("bible-collapsed");
+  } else {
+    container.classList.remove("bible-collapsed");
+    if (bibleReader) {
+      const savedSplit = localStorage.getItem("bibleCompanion_splitter");
+      bibleReader.style.flex = savedSplit ? `0 0 ${clamp(parseFloat(savedSplit), 20, 80)}%` : "";
+    }
+  }
+  if (expandBtn) expandBtn.classList.toggle("hidden", !collapsed);
+  localStorage.setItem(BIBLE_COLLAPSED_KEY, collapsed ? "1" : "0");
+}
+
+function initBibleCollapse() {
+  const collapseBtn = document.getElementById("bible-collapse-btn");
+  const expandBtn = document.getElementById("bible-expand-btn");
+  if (collapseBtn) collapseBtn.addEventListener("click", () => setBibleCollapsed(true));
+  if (expandBtn) expandBtn.addEventListener("click", () => setBibleCollapsed(false));
+  setBibleCollapsed(isBibleCollapsed());
 }
 
 function initModelSwitcher() {
@@ -865,6 +902,7 @@ async function startApp() {
   initTheme();
   initSplitter();
   initAiPanelCollapse();
+  initBibleCollapse();
   updateProviderStatus();
   initModelSwitcher();
   populateBookSelect();
