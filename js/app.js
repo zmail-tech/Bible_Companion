@@ -3569,11 +3569,15 @@ function recipientListToEmails(list) {
 }
 
 function normalizePrayerTabRecipients(tab) {
-  if (!Array.isArray(tab.recipientList) || tab.recipientList.length === 0) {
-    const derived = parseRecipientString(tab.recipients || "");
-    tab.recipientList = derived.length > 0 ? derived : (Array.isArray(tab.recipientList) ? tab.recipientList : []);
+  let list = tab.recipientList;
+  if (typeof list === "string") {
+    try { list = JSON.parse(list); } catch { list = []; }
   }
-  tab.recipientList = tab.recipientList
+  if (!Array.isArray(list) || list.length === 0) {
+    const derived = parseRecipientString(tab.recipients || "");
+    list = derived.length > 0 ? derived : (Array.isArray(list) ? list : []);
+  }
+  tab.recipientList = list
     .filter(r => r && (r.email || "").trim())
     .map(r => ({ name: (r.name || "").trim(), email: (r.email || "").trim() }));
   tab.recipients = recipientListToEmails(tab.recipientList);

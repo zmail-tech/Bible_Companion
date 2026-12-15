@@ -311,7 +311,9 @@ async def get_state(user: dict = Depends(get_current_user)):
         "prayerTabs": {
             "tabs": [{"id": r["tab_id"], "name": r["name"], "content": r["content"],
                       "recipients": r["recipients"],
-                      "recipientList": r["recipient_list"] or []} for r in prayer_rows],
+                      "recipientList": (json.loads(r["recipient_list"])
+                                        if isinstance(r["recipient_list"], (str, bytearray, memoryview))
+                                        else r["recipient_list"]) or []} for r in prayer_rows],
             "activePrayerTabId": prayer_meta.get("activePrayerTabId"),
             "nextPrayerTabId": prayer_meta.get("nextPrayerTabId"),
         },
