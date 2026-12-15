@@ -603,7 +603,15 @@ function initSettingsModal() {
       return;
     }
 
-    const provider = getSelectedProvider();
+    let provider = getSelectedProvider();
+    if (!provider && newEndpoint) {
+      // First-run setup: no provider exists yet, so create one from the form
+      provider = addProvider({
+        name: providerNameInput.value.trim(),
+        endpoint: newEndpoint,
+        apiKey: ""
+      });
+    }
     if (provider) {
       updateProvider(provider.id, {
         name: providerNameInput.value.trim() || "Unnamed Provider",
