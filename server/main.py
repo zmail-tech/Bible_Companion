@@ -18,12 +18,16 @@ import db
 from auth import (clear_session, create_session, get_current_user,
                   hash_password, require_admin, verify_password)
 
-ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1") == "1"
+# Env var seeds the initial value only; afterwards the app_settings row (which
+# admins can toggle in Settings -> Account) is the source of truth.
+ALLOW_REGISTRATION_DEFAULT = os.environ.get("ALLOW_REGISTRATION", "1") == "1"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_pool()
+    async with db.pool().acquire() as conn:
+        await db.seed_app_setting(conn, "allow_registration", ALLOW_REGISTRATION_DEFAULT)
     yield
 
 
@@ -56,8 +60,10 @@ async def register(body: RegisterBody, response: Response):
         raise HTTPException(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     async with db.pool().acquire() as conn:
         user_count = await conn.fetchval("SELECT count(*) FROM users")
-        if user_count > 0 and not ALLOW_REGISTRATION:
-            raise HTTPException(403, "Registration is disabled")
+        if user_count > 0:
+            allowed = await db.get_app_setting(conn, "allow_registration", ALLOW_REGISTRATION_DEFAULT)
+            if not allowed:
+                raise HTTPException(403, "Registration is disabled. Ask an administrator to create an account for you.")
         try:
             username = body.username.strip().lower()
             if not re.fullmatch(r"[a-z0-9_.-]{2,64}", username):
@@ -78,6 +84,32 @@ async def register(body: RegisterBody, response: Response):
             raise
     await create_session(response, user_id)
     return {"ok": True}
+
+
+@app.get("/api/public-config")
+async def public_config():
+    """Unauthenticated config the login screen needs (e.g. hide register button)."""
+    async with db.pool().acquire() as conn:
+        allowed = await db.get_app_setting(conn, "allow_registration", ALLOW_REGISTRATION_DEFAULT)
+    return {"allow_registration": bool(allowed)}
+
+
+class RegistrationBody(BaseModel):
+    allowed: bool
+
+
+@app.get("/api/admin/registration")
+async def admin_get_registration(user: dict = Depends(require_admin)):
+    async with db.pool().acquire() as conn:
+        allowed = await db.get_app_setting(conn, "allow_registration", ALLOW_REGISTRATION_DEFAULT)
+    return {"allowed": bool(allowed)}
+
+
+@app.put("/api/admin/registration")
+async def admin_set_registration(body: RegistrationBody, user: dict = Depends(require_admin)):
+    async with db.pool().acquire() as conn:
+        await db.set_app_setting(conn, "allow_registration", bool(body.allowed))
+    return {"ok": True, "allowed": bool(body.allowed)}
 
 
 class LoginBody(BaseModel):

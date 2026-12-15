@@ -651,6 +651,7 @@ function initSettingsModal() {
 // --- account / admin pane ---
 
 let accountPaneBound = false;
+let registrationToggleBound = false;
 
 function initAccountPane() {
   const pane = document.querySelector('[data-settings-pane="account"]');
@@ -677,11 +678,50 @@ function initAccountPane() {
   }
 }
 
+async function renderRegistrationToggle() {
+  const toggle = document.getElementById("admin-allow-registration");
+  const statusEl = document.getElementById("admin-registration-status");
+  if (!toggle) return;
+
+  try {
+    const cfg = await api.getRegistrationAllowed();
+    toggle.checked = !!cfg.allowed;
+  } catch (e) {
+    // Leave the checkbox as-is if we cannot read the current state.
+  }
+
+  if (registrationToggleBound) return;
+  registrationToggleBound = true;
+  toggle.addEventListener("change", async () => {
+    const wanted = toggle.checked;
+    toggle.disabled = true;
+    try {
+      await api.setRegistrationAllowed(wanted);
+      if (statusEl) {
+        statusEl.textContent = wanted
+          ? "Registration is now open — new users can create their own accounts."
+          : "Registration is now closed — only admins can create accounts.";
+        statusEl.className = "status-message success";
+      }
+    } catch (e) {
+      toggle.checked = !wanted; // revert on failure
+      if (statusEl) {
+        statusEl.textContent = e.message || "Could not update the registration setting.";
+        statusEl.className = "status-message error";
+      }
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+}
+
 async function renderAccountPane() {
   const listEl = document.getElementById("admin-user-list");
   const statusEl = document.getElementById("admin-status");
   const user = api.getUser();
   if (!user || !user.is_admin) return;
+
+  renderRegistrationToggle();
 
   if (listEl) {
     listEl.innerHTML = "";

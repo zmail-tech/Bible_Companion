@@ -431,6 +431,16 @@
               </div>
 
               <div class="settings-section-header">
+                <span>Registration (admin)</span>
+              </div>
+              <label class="settings-check-row" for="admin-allow-registration">
+                <input type="checkbox" id="admin-allow-registration">
+                <span>Allow new users to create their own accounts</span>
+              </label>
+              <p class="form-hint">When off, only an admin can create accounts from the user list below. The first account on a fresh install can always register.</p>
+              <div id="admin-registration-status" class="status-message"></div>
+
+              <div class="settings-section-header">
                 <span>Users (admin)</span>
               </div>
               <div id="admin-user-list"></div>
