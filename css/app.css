@@ -3951,8 +3951,32 @@ header#app-header {
   font-size: 0.85rem;
 }
 
-.admin-user-row span {
+.admin-user-row > span {
   flex: 1;
+}
+
+.admin-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.admin-role input[type="checkbox"] {
+  accent-color: var(--burgundy);
+  cursor: pointer;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin: 0;
+}
+
+.admin-role input[type="checkbox"]:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .btn-small {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "bible-companion-v7";
+const CACHE_NAME = "bible-companion-v8";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

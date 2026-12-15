@@ -206,6 +206,25 @@ async def delete_user(user_id: int, admin: dict = Depends(require_admin)):
     return {"ok": True}
 
 
+class AdminRoleBody(BaseModel):
+    is_admin: bool
+
+
+@app.put("/api/admin/users/{user_id}/admin")
+async def set_user_admin(user_id: int, body: AdminRoleBody,
+                         admin: dict = Depends(require_admin)):
+    if user_id == admin["id"]:
+        raise HTTPException(400, "You cannot change your own admin role")
+    async with db.pool().acquire() as conn:
+        result = await conn.execute(
+            "UPDATE users SET is_admin = $1 WHERE id = $2",
+            bool(body.is_admin), user_id,
+        )
+    if result.endswith("0"):
+        raise HTTPException(404, "User not found")
+    return {"ok": True, "is_admin": bool(body.is_admin)}
+
+
 # ---------------------------------------------------------------- state helpers
 
 async def get_user_data(conn, user_id: int, namespace: str, default=None):

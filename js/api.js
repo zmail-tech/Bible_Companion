@@ -245,6 +245,10 @@ export async function deleteUser(userId) {
   return request(`/admin/users/${userId}`, { method: "DELETE" });
 }
 
+export async function setUserAdmin(userId, isAdmin) {
+  return request(`/admin/users/${userId}/admin`, { method: "PUT", body: { is_admin: !!isAdmin } });
+}
+
 // --- registration toggle (admin) ---
 
 export async function getRegistrationAllowed() {
