@@ -278,6 +278,7 @@ function createPrayerTab(name, content) {
     name: name || "New List",
     content: content || "",
     recipients: "",
+    recipientList: [],
   };
   prayerTabs.push(tab);
   switchToPrayerTab(id);
@@ -367,7 +368,7 @@ function savePrayerTabsToStorage() {
 function hydratePrayerTabsFromState(data) {
   const list = data && Array.isArray(data.tabs) ? data.tabs : [];
   if (list.length > 0) {
-    prayerTabs = list.map(t => ({ ...t, recipients: t.recipients || "" }));
+    prayerTabs = list.map(t => normalizePrayerTabRecipients({ ...t }));
     nextPrayerTabId = data.nextPrayerTabId || (Math.max(...prayerTabs.map(t => t.id)) + 1);
     const restoreId = data.activePrayerTabId && prayerTabs.find(t => t.id === data.activePrayerTabId) ? data.activePrayerTabId : prayerTabs[0].id;
     activePrayerTabId = restoreId;
@@ -375,7 +376,7 @@ function hydratePrayerTabsFromState(data) {
   }
 
   // Default empty tab
-  prayerTabs = [{ id: 1, name: "General", content: "", recipients: "" }];
+  prayerTabs = [{ id: 1, name: "General", content: "", recipients: "", recipientList: [] }];
   activePrayerTabId = 1;
   nextPrayerTabId = 2;
   savePrayerTabsToStorage();
@@ -3549,6 +3550,40 @@ window.handleFollowUpFromText = handleFollowUpFromText;
 
 /* --- Recipients --- */
 
+// Recipients are stored two ways, kept in sync:
+//   tab.recipientList — [{name, email}, ...] the structured source of truth
+//   tab.recipients    — comma-separated email string (legacy field; used by
+//                       the mailto flow and kept for backward compatibility)
+
+function parseRecipientString(str) {
+  if (!str || !str.trim()) return [];
+  return str.split(",").map(e => e.trim()).filter(e => e)
+    .map(email => ({ name: "", email }));
+}
+
+function recipientListToEmails(list) {
+  return (Array.isArray(list) ? list : [])
+    .map(r => ((r && r.email) || "").trim())
+    .filter(e => e)
+    .join(", ");
+}
+
+function normalizePrayerTabRecipients(tab) {
+  let list = tab.recipientList;
+  if (typeof list === "string") {
+    try { list = JSON.parse(list); } catch { list = []; }
+  }
+  if (!Array.isArray(list) || list.length === 0) {
+    const derived = parseRecipientString(tab.recipients || "");
+    list = derived.length > 0 ? derived : (Array.isArray(list) ? list : []);
+  }
+  tab.recipientList = list
+    .filter(r => r && (r.email || "").trim())
+    .map(r => ({ name: (r.name || "").trim(), email: (r.email || "").trim() }));
+  tab.recipients = recipientListToEmails(tab.recipientList);
+  return tab;
+}
+
 function getRecipientsCount(recipientsStr) {
   if (!recipientsStr || !recipientsStr.trim()) return 0;
   return recipientsStr.split(",").filter(e => e.trim()).length;
@@ -3565,63 +3600,80 @@ function updateRecipientsButton() {
   }
 }
 
-function renderRecipientsList() {
-  const textarea = document.getElementById("recipients-textarea");
-  const listEl = document.getElementById("recipients-list");
-  if (!textarea || !listEl) return;
-  const emails = textarea.value.split(",").map(e => e.trim()).filter(e => e);
-  listEl.innerHTML = "";
-  emails.forEach((email, index) => {
-    const item = document.createElement("div");
-    item.className = "recipient-item";
-    const text = document.createElement("span");
-    text.className = "recipient-email";
-    text.textContent = email;
+let modalRecipients = [];
+
+function renderRecipientRows() {
+  const rowsEl = document.getElementById("recipients-rows");
+  if (!rowsEl) return;
+  rowsEl.innerHTML = "";
+  modalRecipients.forEach((r, index) => {
+    const row = document.createElement("div");
+    row.className = "recipient-row";
+
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "recipient-name-input";
+    nameInput.placeholder = "Name";
+    nameInput.value = r.name || "";
+    nameInput.setAttribute("aria-label", "Recipient name");
+    nameInput.addEventListener("input", () => { r.name = nameInput.value; });
+
+    const emailInput = document.createElement("input");
+    emailInput.type = "email";
+    emailInput.className = "recipient-email-input";
+    emailInput.placeholder = "name@example.com";
+    emailInput.value = r.email || "";
+    emailInput.setAttribute("aria-label", "Recipient email");
+    emailInput.addEventListener("input", () => { r.email = emailInput.value; });
+
     const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
     removeBtn.className = "icon-btn recipient-remove";
-    removeBtn.setAttribute("aria-label", "Remove " + email);
+    removeBtn.setAttribute("aria-label", "Remove recipient");
     removeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-    removeBtn.addEventListener("click", () => removeEmail(index));
-    item.appendChild(text);
-    item.appendChild(removeBtn);
-    listEl.appendChild(item);
+    removeBtn.addEventListener("click", () => {
+      modalRecipients.splice(index, 1);
+      renderRecipientRows();
+    });
+
+    row.appendChild(nameInput);
+    row.appendChild(emailInput);
+    row.appendChild(removeBtn);
+    rowsEl.appendChild(row);
   });
 }
 
 function addSingleEmail() {
   const input = document.getElementById("recipients-single-input");
-  const textarea = document.getElementById("recipients-textarea");
-  if (!input || !textarea) return;
-  const email = input.value.trim();
-  if (!email) return;
-  if (textarea.value.trim()) {
-    textarea.value = textarea.value + ", " + email;
-  } else {
-    textarea.value = email;
+  if (!input) return;
+  const raw = input.value.trim();
+  if (!raw) return;
+  const emails = raw.split(",").map(e => e.trim()).filter(e => e);
+  for (const email of emails) {
+    const dupe = modalRecipients.some(r => (r.email || "").toLowerCase() === email.toLowerCase());
+    if (!dupe) modalRecipients.push({ name: "", email });
   }
-  renderRecipientsList();
   input.value = "";
+  renderRecipientRows();
   input.focus();
-}
-
-function removeEmail(index) {
-  const textarea = document.getElementById("recipients-textarea");
-  if (!textarea) return;
-  const emails = textarea.value.split(",").map(e => e.trim()).filter(e => e);
-  emails.splice(index, 1);
-  textarea.value = emails.join(", ");
-  renderRecipientsList();
 }
 
 function openRecipientsModal() {
   const modal = document.getElementById("recipients-modal");
-  const textarea = document.getElementById("recipients-textarea");
+  if (!modal) return;
   const tab = getActivePrayerTab();
-  if (modal) {
-    if (tab) textarea.value = tab.recipients || "";
-    renderRecipientsList();
-    modal.classList.add("active");
+  modalRecipients = tab
+    ? (tab.recipientList || []).map(r => ({ ...r }))
+    : [];
+  if (modalRecipients.length === 0 && tab) {
+    modalRecipients = parseRecipientString(tab.recipients);
   }
+  const errEl = document.getElementById("recipients-error");
+  if (errEl) { errEl.textContent = ""; errEl.className = "status-message"; }
+  const input = document.getElementById("recipients-single-input");
+  if (input) input.value = "";
+  renderRecipientRows();
+  modal.classList.add("active");
 }
 
 function closeRecipientsModal() {
@@ -3630,16 +3682,45 @@ function closeRecipientsModal() {
 }
 
 function saveRecipients() {
-  const textarea = document.getElementById("recipients-textarea");
   const tab = getActivePrayerTab();
-  if (!tab || !textarea) return;
-  const raw = textarea.value.trim();
-  if (raw) {
-    const emails = raw.split(",").map(e => e.trim()).filter(e => e);
-    tab.recipients = emails.join(", ");
-  } else {
-    tab.recipients = "";
+  if (!tab) return;
+  const errEl = document.getElementById("recipients-error");
+  const setError = (msg) => {
+    if (errEl) { errEl.textContent = msg; errEl.className = "status-message error"; }
+  };
+
+  // Read the latest values straight from the DOM
+  const rowsEl = document.getElementById("recipients-rows");
+  if (rowsEl) {
+    modalRecipients = Array.from(rowsEl.querySelectorAll(".recipient-row")).map(row => ({
+      name: row.querySelector(".recipient-name-input").value.trim(),
+      email: row.querySelector(".recipient-email-input").value.trim()
+    }));
   }
+
+  // Drop completely empty rows, then dedupe by email (first wins)
+  modalRecipients = modalRecipients.filter(r => r.name || r.email);
+  const seen = new Set();
+  modalRecipients = modalRecipients.filter(r => {
+    const key = r.email.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  for (const r of modalRecipients) {
+    if (!r.email) {
+      setError("Every recipient needs an email address — or remove the empty row.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) {
+      setError(`\u201C${r.email}\u201D doesn't look like a valid email address.`);
+      return;
+    }
+  }
+
+  tab.recipientList = modalRecipients;
+  tab.recipients = recipientListToEmails(modalRecipients);
   savePrayerTabsToStorage();
   updateRecipientsButton();
   closeRecipientsModal();

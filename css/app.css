@@ -1524,6 +1524,54 @@ header#app-header {
   align-items: center;
 }
 
+/* --- Recipient rows (name + email) --- */
+
+.recipients-col-heads {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 30px;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin-bottom: 0.35rem;
+}
+
+.recipient-row {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 30px;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+
+.recipient-row input {
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.85rem;
+  background: var(--bible-bg);
+  color: var(--text-primary);
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-bottom: 2px solid var(--bevel-light);
+  border-right: 2px solid var(--bevel-light);
+  font-family: "Times New Roman", Times, Georgia, serif;
+}
+
+.recipient-row input:focus {
+  outline: 1px dotted var(--burgundy);
+}
+
+.recipient-row .recipient-remove {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .btn-primary {
   display: inline-flex;
   align-items: center;

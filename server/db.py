@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS prayer_tabs (
     PRIMARY KEY (user_id, tab_id)
 );
 
+-- Idempotent migrations (SCHEMA runs on every boot)
+ALTER TABLE prayer_tabs ADD COLUMN IF NOT EXISTS recipient_list JSONB NOT NULL DEFAULT '[]';
+
 -- Server-side cache of provider model lists
 CREATE TABLE IF NOT EXISTS model_cache (
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
