@@ -3621,6 +3621,7 @@ function initPrayerMode() {
   if (undoBtn) undoBtn.addEventListener("click", undoPrayerEnhancement);
 
   hydratePrayerTabsFromState(serverState ? serverState.prayerTabs : null);
+  updateRecipientsButton();
 
   let saveTimeout = null;
   prayerTextarea.addEventListener("input", () => {
