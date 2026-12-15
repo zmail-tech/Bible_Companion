@@ -1,5 +1,6 @@
 """Postgres connection pool and schema bootstrap."""
 
+import json
 import os
 import asyncpg
 
@@ -62,6 +63,11 @@ CREATE TABLE IF NOT EXISTS model_cache (
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, endpoint)
 );
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value JSONB NOT NULL
+);
 """
 
 
@@ -81,3 +87,36 @@ def pool() -> asyncpg.Pool:
     if _pool is None:
         raise RuntimeError("database pool not initialized")
     return _pool
+
+
+async def get_app_setting(conn, key: str, default=None):
+    """Read a global app setting (JSONB-decoded). Returns default if unset."""
+    row = await conn.fetchrow("SELECT value FROM app_settings WHERE key = $1", key)
+    if row is None:
+        return default
+    value = row["value"]
+    return json.loads(value) if isinstance(value, (str, bytearray)) else value
+
+
+async def set_app_setting(conn, key: str, value) -> None:
+    """Write a global app setting (value is JSON-encoded)."""
+    await conn.execute(
+        """
+        INSERT INTO app_settings (key, value) VALUES ($1, $2::jsonb)
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+        """,
+        key,
+        json.dumps(value),
+    )
+
+
+async def seed_app_setting(conn, key: str, value) -> None:
+    """Seed a setting only if it does not exist yet (env-var defaults)."""
+    await conn.execute(
+        """
+        INSERT INTO app_settings (key, value) VALUES ($1, $2::jsonb)
+        ON CONFLICT (key) DO NOTHING
+        """,
+        key,
+        json.dumps(value),
+    )

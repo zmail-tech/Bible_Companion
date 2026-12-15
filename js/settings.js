@@ -651,6 +651,7 @@ function initSettingsModal() {
 // --- account / admin pane ---
 
 let accountPaneBound = false;
+let registrationToggleBound = false;
 
 function initAccountPane() {
   const pane = document.querySelector('[data-settings-pane="account"]');
@@ -677,11 +678,50 @@ function initAccountPane() {
   }
 }
 
+async function renderRegistrationToggle() {
+  const toggle = document.getElementById("admin-allow-registration");
+  const statusEl = document.getElementById("admin-registration-status");
+  if (!toggle) return;
+
+  try {
+    const cfg = await api.getRegistrationAllowed();
+    toggle.checked = !!cfg.allowed;
+  } catch (e) {
+    // Leave the checkbox as-is if we cannot read the current state.
+  }
+
+  if (registrationToggleBound) return;
+  registrationToggleBound = true;
+  toggle.addEventListener("change", async () => {
+    const wanted = toggle.checked;
+    toggle.disabled = true;
+    try {
+      await api.setRegistrationAllowed(wanted);
+      if (statusEl) {
+        statusEl.textContent = wanted
+          ? "Registration is now open — new users can create their own accounts."
+          : "Registration is now closed — only admins can create accounts.";
+        statusEl.className = "status-message success";
+      }
+    } catch (e) {
+      toggle.checked = !wanted; // revert on failure
+      if (statusEl) {
+        statusEl.textContent = e.message || "Could not update the registration setting.";
+        statusEl.className = "status-message error";
+      }
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+}
+
 async function renderAccountPane() {
   const listEl = document.getElementById("admin-user-list");
   const statusEl = document.getElementById("admin-status");
   const user = api.getUser();
   if (!user || !user.is_admin) return;
+
+  renderRegistrationToggle();
 
   if (listEl) {
     listEl.innerHTML = "";
@@ -690,6 +730,45 @@ async function renderAccountPane() {
       for (const u of users) {
         const row = document.createElement("div");
         row.className = "admin-user-row";
+
+        // Admin role checkbox (own row is read-only to prevent self-lockout)
+        const roleLabel = document.createElement("label");
+        roleLabel.className = "admin-role";
+        const roleChk = document.createElement("input");
+        roleChk.type = "checkbox";
+        roleChk.checked = !!u.is_admin;
+        const roleText = document.createElement("span");
+        roleText.textContent = "Admin";
+        roleLabel.appendChild(roleChk);
+        roleLabel.appendChild(roleText);
+        if (u.id === user.id) {
+          roleChk.disabled = true;
+          roleLabel.title = "You cannot change your own admin role";
+        } else {
+          roleChk.addEventListener("change", async () => {
+            const wanted = roleChk.checked;
+            roleChk.disabled = true;
+            try {
+              await api.setUserAdmin(u.id, wanted);
+              if (statusEl) {
+                statusEl.textContent = wanted
+                  ? `@${u.username} is now an admin.`
+                  : `@${u.username} is no longer an admin.`;
+                statusEl.className = "status-message success";
+              }
+            } catch (e) {
+              roleChk.checked = !wanted; // revert on failure
+              if (statusEl) {
+                statusEl.textContent = e.message || "Could not update the admin role.";
+                statusEl.className = "status-message error";
+              }
+            } finally {
+              roleChk.disabled = false;
+            }
+          });
+        }
+        row.appendChild(roleLabel);
+
         const label = document.createElement("span");
         label.textContent = `${u.display_name || u.username} (@${u.username})${u.is_admin ? " — admin" : ""}`;
         row.appendChild(label);

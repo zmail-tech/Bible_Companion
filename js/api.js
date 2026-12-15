@@ -245,6 +245,32 @@ export async function deleteUser(userId) {
   return request(`/admin/users/${userId}`, { method: "DELETE" });
 }
 
+export async function setUserAdmin(userId, isAdmin) {
+  return request(`/admin/users/${userId}/admin`, { method: "PUT", body: { is_admin: !!isAdmin } });
+}
+
+// --- registration toggle (admin) ---
+
+export async function getRegistrationAllowed() {
+  return request("/admin/registration");
+}
+
+export async function setRegistrationAllowed(allowed) {
+  return request("/admin/registration", { method: "PUT", body: { allowed: !!allowed } });
+}
+
+// Public config (no auth); used by the login screen to decide whether to
+// offer account creation. Plain fetch so a failure never triggers the 401 path.
+export async function getPublicConfig() {
+  try {
+    const res = await fetch(API_BASE + "/public-config", { credentials: "same-origin" });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 // --- login overlay ---
 
 function showLoginOverlay() {
@@ -334,6 +360,14 @@ export function initLoginOverlay(onSuccess) {
     });
   }
   setMode("login");
+
+  // Hide account creation when the admin has disabled registration.
+  getPublicConfig().then(cfg => {
+    if (cfg && cfg.allow_registration === false && registerBtn) {
+      registerBtn.style.display = "none";
+      if (mode === "register") setMode("login");
+    }
+  });
 }
 
 window.addEventListener("beforeunload", () => flushSaves());

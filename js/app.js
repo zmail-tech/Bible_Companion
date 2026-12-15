@@ -563,6 +563,41 @@ function initBibleCollapse() {
   setBibleCollapsed(isBibleCollapsed());
 }
 
+/* --- Sidebar tabs: AI Commentary (default), Review, Notes --- */
+
+const SIDEBAR_TABS = {
+  commentary: { title: "AI Commentary", pane: "ai-tab-commentary" },
+  review: { title: "Review", pane: "review-panel" },
+  notes: { title: "Notes", pane: "notes-panel" }
+};
+
+function setSidebarTab(tab) {
+  if (!SIDEBAR_TABS[tab]) tab = "commentary";
+  isReviewMode = tab === "review";
+  for (const key of Object.keys(SIDEBAR_TABS)) {
+    const btn = document.getElementById("sidebar-tab-" + key);
+    if (btn) {
+      btn.classList.toggle("active", key === tab);
+      btn.setAttribute("aria-selected", key === tab ? "true" : "false");
+    }
+    const pane = document.getElementById(SIDEBAR_TABS[key].pane);
+    if (pane) pane.classList.toggle("hidden", key !== tab);
+  }
+  const titleEl = document.getElementById("ai-panel-title");
+  if (titleEl) titleEl.textContent = SIDEBAR_TABS[tab].title;
+  if (tab === "review") renderReviewSetup();
+  if (tab === "notes") restoreNotesText();
+  setUi("sidebarTab", tab);
+}
+
+function initSidebarTabs() {
+  for (const key of Object.keys(SIDEBAR_TABS)) {
+    const btn = document.getElementById("sidebar-tab-" + key);
+    if (btn) btn.addEventListener("click", () => setSidebarTab(key));
+  }
+  setSidebarTab(getUi("sidebarTab", "commentary"));
+}
+
 function initModelSwitcher() {
   const select = document.getElementById("header-model-select");
   if (!select) return;
@@ -913,6 +948,7 @@ function setIntentButtonLoading(btn, loading) {
 function sendToAIWithIntent(intentKey) {
   const tab = getActiveTab();
   if (!tab) return;
+  setSidebarTab("commentary"); // show the pane the response will land in
   const btn = document.querySelector(`.ai-intent-btn[data-intent="${intentKey}"]`);
   setIntentButtonLoading(btn, true);
   sendToAI(intentKey).finally(() => {
@@ -925,6 +961,7 @@ async function startApp() {
   initSplitter();
   initAiPanelCollapse();
   initBibleCollapse();
+  initSidebarTabs();
   updateProviderStatus();
   initModelSwitcher();
   populateBookSelect();
@@ -2099,60 +2136,28 @@ function registerServiceWorker() {
 // --- Prayer Companion Mode ---
 
 function switchMode(mode) {
-  const wasPrayerMode = isPrayerMode;
   isPrayerMode = mode === "prayer";
-  isReviewMode = mode === "review";
   const bibleReader = document.getElementById("bible-reader");
   const splitter = document.getElementById("splitter");
   const navigationBar = document.getElementById("navigation-bar");
   const aiPanel = document.getElementById("ai-panel");
   const aiIntentBox = document.getElementById("ai-intent-box");
   const prayerEditor = document.getElementById("prayer-editor");
-  const reviewPanel = document.getElementById("review-panel");
-  const notesPanel = document.getElementById("notes-panel");
   const bibleTab = document.getElementById("mode-bible-tab");
   const prayerTab = document.getElementById("mode-prayer-tab");
-  const reviewTab = document.getElementById("mode-review-tab");
-  const notesTab = document.getElementById("mode-notes-tab");
 
   bibleTab.classList.toggle("active", mode === "bible");
   prayerTab.classList.toggle("active", mode === "prayer");
-  if (reviewTab) reviewTab.classList.toggle("active", mode === "review");
-  if (notesTab) notesTab.classList.toggle("active", mode === "notes");
 
   const tabBar = document.getElementById("tab-bar");
 
-  if (mode === "notes") {
-    bibleReader.classList.add("hidden");
-    splitter.classList.add("hidden");
-    navigationBar.classList.add("hidden");
-    aiPanel.classList.add("hidden");
-    if (aiIntentBox) aiIntentBox.classList.add("hidden");
-    prayerEditor.classList.add("hidden");
-    if (reviewPanel) reviewPanel.classList.add("hidden");
-    if (notesPanel) notesPanel.classList.remove("hidden");
-    tabBar.classList.add("hidden");
-    restoreNotesText();
-  } else if (isReviewMode) {
-    bibleReader.classList.add("hidden");
-    splitter.classList.add("hidden");
-    navigationBar.classList.add("hidden");
-    aiPanel.classList.add("hidden");
-    if (aiIntentBox) aiIntentBox.classList.add("hidden");
-    prayerEditor.classList.add("hidden");
-    if (reviewPanel) reviewPanel.classList.remove("hidden");
-    if (notesPanel) notesPanel.classList.add("hidden");
-    tabBar.classList.add("hidden");
-    renderReviewSetup();
-  } else if (isPrayerMode) {
+  if (isPrayerMode) {
     bibleReader.classList.add("hidden");
     splitter.classList.add("hidden");
     navigationBar.classList.add("hidden");
     aiPanel.classList.add("hidden");
     if (aiIntentBox) aiIntentBox.classList.add("hidden");
     prayerEditor.classList.remove("hidden");
-    if (reviewPanel) reviewPanel.classList.add("hidden");
-    if (notesPanel) notesPanel.classList.add("hidden");
     tabBar.classList.remove("hidden");
     renderTabBar();
     restorePrayerText();
@@ -2163,8 +2168,6 @@ function switchMode(mode) {
     aiPanel.classList.remove("hidden");
     if (aiIntentBox) aiIntentBox.classList.remove("hidden");
     prayerEditor.classList.add("hidden");
-    if (reviewPanel) reviewPanel.classList.add("hidden");
-    if (notesPanel) notesPanel.classList.add("hidden");
     tabBar.classList.remove("hidden");
     renderTabBar();
   }
@@ -3473,6 +3476,9 @@ function initReviewMode() {
   }
 
   document.addEventListener("keydown", (e) => {
+    // Quiz shortcuts must not fire while typing in any input field
+    const tag = (e.target && e.target.tagName ? e.target.tagName : "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable)) return;
     if (isReviewMode && quizQuestions.length > 0 && currentQuestionIndex < quizQuestions.length) {
       const resultEl = document.getElementById("quiz-result");
       const answered = resultEl && resultEl.style.display !== "none";
@@ -3509,8 +3515,6 @@ function initPrayerMode() {
 
   bibleTab.addEventListener("click", () => switchMode("bible"));
   prayerTab.addEventListener("click", () => switchMode("prayer"));
-  const reviewTab = document.getElementById("mode-review-tab");
-  if (reviewTab) reviewTab.addEventListener("click", () => switchMode("review"));
   initReviewMode();
   prayerCopyBtn.addEventListener("click", copyPrayerToClipboard);
   prayerSaveBtn.addEventListener("click", savePrayerText);
@@ -3905,7 +3909,6 @@ function closeNotesPreview() {
 }
 
 function initNotesMode() {
-  const notesTab = document.getElementById("mode-notes-tab");
   const notesTextarea = document.getElementById("notes-textarea");
   const notesSaveBtn = document.getElementById("notes-save-btn");
   const notesCopyBtn = document.getElementById("notes-copy-btn");
@@ -3916,7 +3919,6 @@ function initNotesMode() {
   const closePreviewBtn = document.getElementById("close-notes-preview");
   const previewModal = document.getElementById("notes-preview-modal");
 
-  if (notesTab) notesTab.addEventListener("click", () => switchMode("notes"));
   if (notesSaveBtn) notesSaveBtn.addEventListener("click", saveNotesText);
   if (notesCopyBtn) notesCopyBtn.addEventListener("click", copyNotesToClipboard);
   if (notesExportBtn) notesExportBtn.addEventListener("click", exportNotesAsMarkdown);
