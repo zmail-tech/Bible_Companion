@@ -41,14 +41,19 @@ async def healthz():
 
 # ---------------------------------------------------------------- auth
 
+MIN_PASSWORD_LENGTH = 15
+
+
 class RegisterBody(BaseModel):
     username: str = Field(min_length=2, max_length=64)
-    password: str = Field(min_length=6, max_length=256)
+    password: str = Field(max_length=256)
     display_name: str = ""
 
 
 @app.post("/api/auth/register")
 async def register(body: RegisterBody, response: Response):
+    if len(body.password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     async with db.pool().acquire() as conn:
         user_count = await conn.fetchval("SELECT count(*) FROM users")
         if user_count > 0 and not ALLOW_REGISTRATION:

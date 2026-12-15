@@ -30,7 +30,12 @@ async function request(path, options = {}) {
     let detail = `HTTP ${res.status}`;
     try {
       const data = await res.json();
-      if (data && data.detail) detail = data.detail;
+      if (data && data.detail) {
+        // pydantic validation errors arrive as an array of {msg, ...}
+        detail = Array.isArray(data.detail)
+          ? data.detail.map(d => (d && d.msg) || String(d)).join("; ")
+          : data.detail;
+      }
     } catch { /* keep default */ }
     throw Object.assign(new Error(detail), { status: res.status });
   }
@@ -255,47 +260,80 @@ export function hideLoginOverlay() {
 export function initLoginOverlay(onSuccess) {
   const form = document.getElementById("login-form");
   const registerBtn = document.getElementById("login-register-btn");
+  const submitBtn = document.getElementById("login-submit-btn");
   const usernameInput = document.getElementById("login-username");
   const passwordInput = document.getElementById("login-password");
+  const confirmInput = document.getElementById("login-password-confirm");
+  const confirmGroup = document.getElementById("login-confirm-group");
+  const hintEl = document.getElementById("login-password-hint");
   const errorEl = document.getElementById("login-error");
   if (!form) return;
 
+  const MIN_PASSWORD = 15;
   let mode = "login";
 
-  function setError(msg) {
-    if (errorEl) errorEl.textContent = msg || "";
+  function setMessage(msg, kind) {
+    if (!errorEl) return;
+    errorEl.textContent = msg || "";
+    errorEl.className = "status-message" + (kind ? " " + kind : "");
+  }
+
+  function setMode(next) {
+    mode = next;
+    const registering = mode === "register";
+    if (confirmGroup) confirmGroup.classList.toggle("hidden", !registering);
+    if (hintEl) hintEl.style.display = registering ? "" : "none";
+    if (submitBtn) submitBtn.textContent = registering ? "Register" : "Sign in";
+    if (registerBtn) registerBtn.textContent = registering ? "Cancel" : "Create account";
+    if (passwordInput) passwordInput.autocomplete = registering ? "new-password" : "current-password";
+    if (confirmInput) confirmInput.value = "";
+    setMessage("");
   }
 
   async function submit(e) {
     e.preventDefault();
-    setError("");
+    setMessage("");
     const username = usernameInput.value.trim();
     const password = passwordInput.value;
     if (!username || !password) {
-      setError("Enter a username and password.");
+      setMessage("Enter a username and password.", "error");
       return;
     }
+
+    if (mode === "register") {
+      if (password.length < MIN_PASSWORD) {
+        setMessage(`Password must be at least ${MIN_PASSWORD} characters.`, "error");
+        return;
+      }
+      if (password !== confirmInput.value) {
+        setMessage("Passwords don't match.", "error");
+        return;
+      }
+    }
+
     try {
       if (mode === "login") {
         await login(username, password);
       } else {
         await register(username, password);
+        setMessage("Account created successfully. Signing you in\u2026", "success");
+        // Brief pause so the confirmation is visible before the app takes over
+        await new Promise(r => setTimeout(r, 1200));
       }
       hideLoginOverlay();
       if (onSuccess) await onSuccess();
     } catch (err) {
-      setError(err.message || "Sign-in failed.");
+      setMessage(err.message || "Sign-in failed.", "error");
     }
   }
 
   form.addEventListener("submit", submit);
   if (registerBtn) {
     registerBtn.addEventListener("click", () => {
-      mode = mode === "login" ? "register" : "login";
-      registerBtn.textContent = mode === "login" ? "Create account" : "Sign in";
-      setError("");
+      setMode(mode === "login" ? "register" : "login");
     });
   }
+  setMode("login");
 }
 
 window.addEventListener("beforeunload", () => flushSaves());
