@@ -20,7 +20,8 @@ Your purpose is to provide commentary on Bible passages.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
 import { loadBibleData, isLoaded, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js";
-import { loadSettingsLocally, getActiveProvider, getCommentaryModel, chatCompletionsUrl, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, buildAggregatedModelList, getSettings } from "./settings.js";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, buildAggregatedModelList, getSettings, loadModelLists } from "./settings.js";
+import * as api from "./api.js";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -34,7 +35,6 @@ const INTENT_PROMPTS = {
 };
 
 const DEFAULT_INTENT = "commentary";
-const PRAYER_STORAGE_KEY = "bibleCompanion_prayerCompanion";
 const PRAYER_SYSTEM_PROMPT = `Format the input as a Markdown prayer-request list. Use ## for people/groups, ### for subgroups, * * * between sections, and bullet points starting with "Pray for...". Preserve facts exactly as given — do not invent anything.`;
 
 let tabs = [];
@@ -241,35 +241,28 @@ function saveTabsToStorage() {
     book: t.book,
     chapter: t.chapter,
   }));
-  localStorage.setItem("bibleCompanion_tabs", JSON.stringify(data));
-  localStorage.setItem("bibleCompanion_activeTabId", String(activeTabId));
-  localStorage.setItem("bibleCompanion_nextTabId", String(nextTabId));
+  api.saveTabs(data, activeTabId, nextTabId);
 }
 
-function loadTabsFromStorage() {
-  try {
-    const data = JSON.parse(localStorage.getItem("bibleCompanion_tabs"));
-    const savedActiveId = Number(localStorage.getItem("bibleCompanion_activeTabId"));
-    const savedNextId = Number(localStorage.getItem("bibleCompanion_nextTabId"));
-    if (data && Array.isArray(data) && data.length > 0) {
-      tabs = data.map(d => ({
-        id: d.id,
-        book: d.book,
-        chapter: d.chapter,
-        selectedVerses: new Set(),
-        aiResponse: "",
-        aiStatus: "",
-        aiTitle: "AI Commentary",
-        intent: "commentary",
-        chatHistory: [],
-      }));
-      nextTabId = savedNextId || (Math.max(...tabs.map(t => t.id)) + 1);
-      const restoreId = savedActiveId && tabs.find(t => t.id === savedActiveId) ? savedActiveId : tabs[0].id;
-      switchToTab(restoreId);
-      return true;
-    }
-  } catch {
-    // Ignore parse errors
+// Hydrate tabs from the server state snapshot loaded at login
+function hydrateTabsFromState(data) {
+  const list = data && Array.isArray(data.tabs) ? data.tabs : [];
+  if (list.length > 0) {
+    tabs = list.map(d => ({
+      id: d.id,
+      book: d.book,
+      chapter: d.chapter,
+      selectedVerses: new Set(),
+      aiResponse: "",
+      aiStatus: "",
+      aiTitle: "AI Commentary",
+      intent: "commentary",
+      chatHistory: [],
+    }));
+    nextTabId = data.nextTabId || (Math.max(...tabs.map(t => t.id)) + 1);
+    const restoreId = data.activeTabId && tabs.find(t => t.id === data.activeTabId) ? data.activeTabId : tabs[0].id;
+    switchToTab(restoreId);
+    return true;
   }
   return false;
 }
@@ -368,35 +361,16 @@ function startInlineTabRename(tabItem, tabId, currentName) {
 }
 
 function savePrayerTabsToStorage() {
-  localStorage.setItem("bibleCompanion_prayerTabs", JSON.stringify(prayerTabs));
-  localStorage.setItem("bibleCompanion_activePrayerTabId", String(activePrayerTabId));
-  localStorage.setItem("bibleCompanion_nextPrayerTabId", String(nextPrayerTabId));
+  api.savePrayerTabs(prayerTabs, activePrayerTabId, nextPrayerTabId);
 }
 
-function loadPrayerTabsFromStorage() {
-  try {
-    const data = JSON.parse(localStorage.getItem("bibleCompanion_prayerTabs"));
-    const savedActiveId = Number(localStorage.getItem("bibleCompanion_activePrayerTabId"));
-    const savedNextId = Number(localStorage.getItem("bibleCompanion_nextPrayerTabId"));
-    if (data && Array.isArray(data) && data.length > 0) {
-      prayerTabs = data.map(t => ({ ...t, recipients: t.recipients || "" }));
-      nextPrayerTabId = savedNextId || (Math.max(...prayerTabs.map(t => t.id)) + 1);
-      const restoreId = savedActiveId && prayerTabs.find(t => t.id === savedActiveId) ? savedActiveId : prayerTabs[0].id;
-      activePrayerTabId = restoreId;
-      return true;
-    }
-  } catch {
-    // Ignore parse errors
-  }
-
-  // Migration: check for old prayer storage key
-  const oldData = localStorage.getItem(PRAYER_STORAGE_KEY);
-  if (oldData !== null) {
-    prayerTabs = [{ id: 1, name: "General", content: oldData, recipients: "" }];
-    activePrayerTabId = 1;
-    nextPrayerTabId = 2;
-    localStorage.removeItem(PRAYER_STORAGE_KEY);
-    savePrayerTabsToStorage();
+function hydratePrayerTabsFromState(data) {
+  const list = data && Array.isArray(data.tabs) ? data.tabs : [];
+  if (list.length > 0) {
+    prayerTabs = list.map(t => ({ ...t, recipients: t.recipients || "" }));
+    nextPrayerTabId = data.nextPrayerTabId || (Math.max(...prayerTabs.map(t => t.id)) + 1);
+    const restoreId = data.activePrayerTabId && prayerTabs.find(t => t.id === data.activePrayerTabId) ? data.activePrayerTabId : prayerTabs[0].id;
+    activePrayerTabId = restoreId;
     return true;
   }
 
@@ -430,10 +404,25 @@ function applyTheme(theme) {
   }
 }
 
-function initTheme() {
-  const saved = localStorage.getItem("bibleCompanion_theme") || "light";
-  applyTheme(saved);
+/* --- Server-backed UI state (theme, splitter, panel collapse) --- */
+
+let uiState = {};
+
+function getUi(key, fallback) {
+  const v = uiState[key];
+  return v === undefined || v === null ? fallback : v;
 }
+
+function setUi(key, value) {
+  uiState[key] = value;
+  api.saveUi({ [key]: value });
+}
+
+function initTheme() {
+  applyTheme(getUi("theme", "light"));
+}
+
+window.getCurrentTheme = () => getUi("theme", "light");
 
 window.applyTheme = applyTheme;
 window.updateProviderStatus = updateProviderStatus;
@@ -470,7 +459,7 @@ function initSplitter() {
   const bibleReader = document.getElementById("bible-reader");
   if (!splitter || !container || !bibleReader) return;
 
-  const savedSplit = localStorage.getItem("bibleCompanion_splitter");
+  const savedSplit = getUi("splitter", null);
   if (savedSplit) {
     const pct = clamp(parseFloat(savedSplit), 20, 80);
     bibleReader.style.flex = `0 0 ${pct}%`;
@@ -491,7 +480,7 @@ function initSplitter() {
     const pct = (offset / rect.width) * 100;
     const clamped = clamp(pct, 20, 80);
     bibleReader.style.flex = `0 0 ${clamped}%`;
-    localStorage.setItem("bibleCompanion_splitter", String(clamped));
+    setUi("splitter", String(clamped));
   });
 
   document.addEventListener("mouseup", () => {
@@ -507,10 +496,8 @@ function clamp(value, min, max) {
 
 /* --- AI Panel Collapse --- */
 
-const AI_COLLAPSED_KEY = "bibleCompanion_aiCollapsed";
-
 function isAiPanelCollapsed() {
-  return localStorage.getItem(AI_COLLAPSED_KEY) === "1";
+  return getUi("aiCollapsed", "0") === "1";
 }
 
 function setAiPanelCollapsed(collapsed) {
@@ -527,12 +514,12 @@ function setAiPanelCollapsed(collapsed) {
   } else {
     container.classList.remove("ai-collapsed");
     if (bibleReader) {
-      const savedSplit = localStorage.getItem("bibleCompanion_splitter");
+      const savedSplit = getUi("splitter", null);
       bibleReader.style.flex = savedSplit ? `0 0 ${clamp(parseFloat(savedSplit), 20, 80)}%` : "";
     }
   }
   if (expandBtn) expandBtn.classList.toggle("hidden", !collapsed);
-  localStorage.setItem(AI_COLLAPSED_KEY, collapsed ? "1" : "0");
+  setUi("aiCollapsed", collapsed ? "1" : "0");
 }
 
 function initAiPanelCollapse() {
@@ -543,10 +530,8 @@ function initAiPanelCollapse() {
   setAiPanelCollapsed(isAiPanelCollapsed());
 }
 
-const BIBLE_COLLAPSED_KEY = "bibleCompanion_bibleCollapsed";
-
 function isBibleCollapsed() {
-  return localStorage.getItem(BIBLE_COLLAPSED_KEY) === "1";
+  return getUi("bibleCollapsed", "0") === "1";
 }
 
 function setBibleCollapsed(collapsed) {
@@ -562,12 +547,12 @@ function setBibleCollapsed(collapsed) {
   } else {
     container.classList.remove("bible-collapsed");
     if (bibleReader) {
-      const savedSplit = localStorage.getItem("bibleCompanion_splitter");
+      const savedSplit = getUi("splitter", null);
       bibleReader.style.flex = savedSplit ? `0 0 ${clamp(parseFloat(savedSplit), 20, 80)}%` : "";
     }
   }
   if (expandBtn) expandBtn.classList.toggle("hidden", !collapsed);
-  localStorage.setItem(BIBLE_COLLAPSED_KEY, collapsed ? "1" : "0");
+  setUi("bibleCollapsed", collapsed ? "1" : "0");
 }
 
 function initBibleCollapse() {
@@ -582,22 +567,27 @@ function initModelSwitcher() {
   const select = document.getElementById("header-model-select");
   if (!select) return;
 
-  const models = buildAggregatedModelList();
-  select.innerHTML = "";
-  if (models.length === 0) {
-    const opt = document.createElement("option");
-    opt.textContent = "No models \u2014 open Settings to refresh";
-    opt.disabled = true;
-    select.appendChild(opt);
-  } else {
-    for (const m of models) {
+  function populate() {
+    const models = buildAggregatedModelList();
+    select.innerHTML = "";
+    if (models.length === 0) {
       const opt = document.createElement("option");
-      opt.value = m.providerId + "::" + m.modelId;
-      opt.textContent = m.displayName;
+      opt.textContent = "No models \u2014 open Settings to refresh";
+      opt.disabled = true;
       select.appendChild(opt);
+    } else {
+      for (const m of models) {
+        const opt = document.createElement("option");
+        opt.value = m.providerId + "::" + m.modelId;
+        opt.textContent = m.displayName;
+        select.appendChild(opt);
+      }
     }
     select.value = getSettings().commentaryModel || "";
   }
+
+  populate();
+  window.refreshHeaderModelSelect = populate;
 
   select.addEventListener("change", () => {
     if (select.value) {
@@ -794,15 +784,47 @@ function initCopyControls() {
   });
 }
 
-function bootstrap() {
-  const persisted = loadSettingsLocally();
-  console.log("[app] bootstrap: persisted settings =", persisted);
-  console.log("[app] bootstrap: window.loadSettings =", typeof window.loadSettings);
-  if (persisted) {
-    window.loadSettings(persisted);
-  } else {
-    console.log("[app] bootstrap: no persisted settings, using defaults");
+let serverState = null;
+
+async function bootstrap() {
+  // Auth gate: everything now lives server-side
+  const user = await api.checkAuth();
+  if (!user) {
+    api.initLoginOverlay(async () => {
+      await bootFromServer();
+    });
+    return;
   }
+  await bootFromServer();
+}
+
+async function bootFromServer() {
+  try {
+    serverState = await api.loadState();
+  } catch (e) {
+    console.error("[app] Could not load server state:", e);
+    const el = document.getElementById("verse-container");
+    if (el) el.innerHTML = '<p class="selection-hint">Could not reach the server. Is the API service running?</p>';
+    return;
+  }
+
+  // One-time migration of any legacy browser-stored data (only fills empty server slots)
+  if (api.hasLegacyLocalData()) {
+    try {
+      const legacy = api.gatherLegacyLocalData();
+      const result = await api.migrateLegacy(legacy);
+      console.log("[app] Legacy migration:", result);
+      api.clearLegacyLocalData();
+      // Re-read state so migrated data is reflected
+      serverState = await api.loadState();
+    } catch (e) {
+      console.warn("[app] Legacy migration failed:", e.message);
+    }
+  }
+
+  window.loadSettings(serverState.settings);
+  uiState = serverState.ui || {};
+  await loadModelLists(false);
   startApp();
 }
 
@@ -914,7 +936,7 @@ async function startApp() {
 
   const success = await loadBibleData();
   if (success) {
-    const restored = loadTabsFromStorage();
+    const restored = hydrateTabsFromState(serverState ? serverState.tabs : null);
     if (!restored) {
       createTab("Genesis", 1);
     }
@@ -1547,13 +1569,6 @@ async function sendToAI(intentKey, followUpText) {
 
 async function streamAIResponse(provider, responseEl, statusEl, tab, requestBody, options = {}) {
   try {
-    const headers = {
-      "Content-Type": "application/json"
-    };
-    if (provider.apiKey) {
-      headers["Authorization"] = `Bearer ${provider.apiKey}`;
-    }
-
     const REQUEST_TIMEOUT = 120000;
     const STREAM_IDLE_TIMEOUT = 30000;
     const abortController = new AbortController();
@@ -1563,14 +1578,10 @@ async function streamAIResponse(provider, responseEl, statusEl, tab, requestBody
       abortController.abort();
     }, REQUEST_TIMEOUT);
 
-    headers["Cache-Control"] = "no-cache";
-
-    const response = await fetch(chatCompletionsUrl(provider.endpoint), {
-      method: "POST",
-      headers: { ...headers, "Accept": "text/event-stream" },
-      body: JSON.stringify({ ...requestBody, stream: true }),
-      signal: abortController.signal
-    }).finally(() => clearTimeout(timeoutId));
+    const response = await api.aiChat(
+      { ...requestBody, providerId: provider.id, stream: true },
+      { signal: abortController.signal }
+    ).finally(() => clearTimeout(timeoutId));
 
     if (!response.ok) {
       const errText = await response.text();
@@ -1585,7 +1596,7 @@ async function streamAIResponse(provider, responseEl, statusEl, tab, requestBody
       } else if (response.status === 503) {
         errMsg += " - Service overloaded. Try again later.";
       } else if (response.status === 0 || errText.includes("Failed to fetch")) {
-        errMsg = "Network error. If your API endpoint is local, you may need a CORS proxy. See settings for help.";
+        errMsg = "Network error reaching the server API. Check that the API service is running.";
       } else {
         errMsg += `: ${errText.substring(0, 200)}`;
       }
@@ -1772,7 +1783,7 @@ async function streamAIResponse(provider, responseEl, statusEl, tab, requestBody
     if (err.name === "AbortError") {
       displayMsg = "Request interrupted. Try again.";
     } else if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
-      displayMsg = `Network error. This is likely a CORS restriction. Try running through a local proxy, or use an endpoint that allows cross-origin requests.`;
+      displayMsg = `Network error reaching the server API. Check that the API service is running.`;
     }
 
     const errP = document.createElement("p");
@@ -1789,28 +1800,21 @@ async function generateFollowUpQuestions(commentaryText, responseEl) {
   if (!modelConfig) return;
 
   const provider = modelConfig.provider;
-  const headers = { "Content-Type": "application/json" };
-  if (provider.apiKey) {
-    headers["Authorization"] = `Bearer ${provider.apiKey}`;
-  }
 
   const prompt = `Read the following Bible commentary carefully. Generate exactly 3 thoughtful follow-up questions a reader might want to ask a theologian about this commentary. Output only the 3 questions, one per line, with no numbering, bullets, or extra text.\n\n${commentaryText}`;
 
   try {
     console.log("[followup] Generating follow-up questions", { model: modelConfig.modelId, commentaryLength: commentaryText.length });
 
-    const res = await fetch(chatCompletionsUrl(provider.endpoint), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: modelConfig.modelId,
-        messages: [
-          { role: "system", content: "You are a helpful Bible study assistant. Generate concise, thoughtful questions." },
-          { role: "user", content: prompt }
-        ],
-        max_tokens: 1024,
-        temperature: 0.3
-      })
+    const res = await api.aiChatJson({
+      providerId: provider.id,
+      model: modelConfig.modelId,
+      messages: [
+        { role: "system", content: "You are a helpful Bible study assistant. Generate concise, thoughtful questions." },
+        { role: "user", content: prompt }
+      ],
+      max_tokens: 1024,
+      temperature: 0.3
     });
 
     if (!res.ok) {
@@ -2363,13 +2367,6 @@ async function enhancePrayerWithAI() {
   });
 
   try {
-    const headers = {
-      "Content-Type": "application/json"
-    };
-    if (provider.apiKey) {
-      headers["Authorization"] = `Bearer ${provider.apiKey}`;
-    }
-
     const REQUEST_TIMEOUT = 120000; // 120 seconds
     const STREAM_IDLE_TIMEOUT = 30000; // 30 seconds with no stream data
     const abortController = new AbortController();
@@ -2379,15 +2376,12 @@ async function enhancePrayerWithAI() {
       abortController.abort();
     }, REQUEST_TIMEOUT);
 
-    headers["Cache-Control"] = "no-cache";
     console.log("[prayer] AI request started", { model: modelConfig.modelId, textLength: text.length });
 
-    const response = await fetch(chatCompletionsUrl(provider.endpoint), {
-      method: "POST",
-      headers: { ...headers, "Accept": "text/event-stream" },
-      body: JSON.stringify({ ...requestBody, stream: true }),
-      signal: abortController.signal
-    }).finally(() => clearTimeout(timeoutId));
+    const response = await api.aiChat(
+      { ...requestBody, providerId: provider.id, stream: true },
+      { signal: abortController.signal }
+    ).finally(() => clearTimeout(timeoutId));
 
     if (!response.ok) {
       const errText = await response.text();
@@ -2900,10 +2894,6 @@ async function generateQuiz() {
   }
 
   const provider = commentaryConfig.provider;
-  const headers = { "Content-Type": "application/json" };
-  if (provider.apiKey) {
-    headers["Authorization"] = `Bearer ${provider.apiKey}`;
-  }
 
   const mcInput = document.getElementById("quiz-mc-input");
   const shortInput = document.getElementById("quiz-short-input");
@@ -2947,18 +2937,15 @@ async function generateQuiz() {
   }
 
   try {
-    const res = await fetch(chatCompletionsUrl(provider.endpoint), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: commentaryConfig.modelId,
-        messages: [
-          { role: "system", content: "You are a Bible quiz generator. Generate multiple-choice questions (Q/A/B/C/D/ANSWER) and short-form questions (Q/ANSWER). Output in the specified format only." },
-          { role: "user", content: prompt }
-        ],
-        max_tokens: 8192,
-        temperature: 0.5
-      })
+    const res = await api.aiChatJson({
+      providerId: provider.id,
+      model: commentaryConfig.modelId,
+      messages: [
+        { role: "system", content: "You are a Bible quiz generator. Generate multiple-choice questions (Q/A/B/C/D/ANSWER) and short-form questions (Q/ANSWER). Output in the specified format only." },
+        { role: "user", content: prompt }
+      ],
+      max_tokens: 8192,
+      temperature: 0.5
     });
 
     if (!res.ok) {
@@ -3298,10 +3285,6 @@ async function evaluateShortAnswer(userAnswer, referenceAnswer, question) {
   }
 
   const provider = commentaryConfig.provider;
-  const headers = { "Content-Type": "application/json" };
-  if (provider.apiKey) {
-    headers["Authorization"] = `Bearer ${provider.apiKey}`;
-  }
 
   const prompt = `You are evaluating a student's answer to a Bible study question.
 
@@ -3315,18 +3298,15 @@ Respond in this exact format:
 CORRECT: [yes or no]
 EXPLANATION: [1-2 sentences explaining why, and what the key points should have been]`;
 
-  const res = await fetch(chatCompletionsUrl(provider.endpoint), {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model: commentaryConfig.modelId,
-      messages: [
-        { role: "system", content: "You are a Bible study evaluator. Output CORRECT: and EXPLANATION: format only." },
-        { role: "user", content: prompt }
-      ],
-      max_tokens: 512,
-      temperature: 0.3
-    })
+  const res = await api.aiChatJson({
+    providerId: provider.id,
+    model: commentaryConfig.modelId,
+    messages: [
+      { role: "system", content: "You are a Bible study evaluator. Output CORRECT: and EXPLANATION: format only." },
+      { role: "user", content: prompt }
+    ],
+    max_tokens: 512,
+    temperature: 0.3
   });
 
   if (!res.ok) {
@@ -3432,35 +3412,24 @@ function saveReviewState() {
       answers: quizAnswers,
       score: quizScore
     };
-    localStorage.setItem("bibleCompanion_reviewState", JSON.stringify(state));
+    api.saveReview(state);
   } catch (e) {
     console.warn("Failed to save review state:", e);
   }
 }
 
-function loadReviewState() {
-  try {
-    const raw = localStorage.getItem("bibleCompanion_reviewState");
-    if (!raw) return false;
-    const state = JSON.parse(raw);
-    reviewPassages = state.passages || [];
-    quizQuestions = state.questions || [];
-    currentQuestionIndex = state.currentIndex || 0;
-    quizAnswers = state.answers || {};
-    quizScore = state.score || { correct: 0, total: 0 };
-    return quizQuestions.length > 0;
-  } catch (e) {
-    console.warn("Failed to load review state:", e);
-    return false;
-  }
+function hydrateReviewStateFromServer() {
+  const state = (serverState && serverState.review) || {};
+  reviewPassages = state.passages || [];
+  quizQuestions = state.questions || [];
+  currentQuestionIndex = state.currentIndex || 0;
+  quizAnswers = state.answers || {};
+  quizScore = state.score || { correct: 0, total: 0 };
+  return quizQuestions.length > 0;
 }
 
 function clearReviewState() {
-  try {
-    localStorage.removeItem("bibleCompanion_reviewState");
-  } catch (e) {
-    // ignore
-  }
+  api.saveReview({});
 }
 
 /* --- Review Mode --- */
@@ -3522,7 +3491,7 @@ function initReviewMode() {
     }
   });
 
-  const hasActiveQuiz = loadReviewState();
+  const hasActiveQuiz = hydrateReviewStateFromServer();
   if (hasActiveQuiz) {
     // Quiz was in progress, will restore when user switches to review mode
   }
@@ -3549,7 +3518,7 @@ function initPrayerMode() {
   if (enhanceBtn) enhanceBtn.addEventListener("click", enhancePrayerWithAI);
   if (undoBtn) undoBtn.addEventListener("click", undoPrayerEnhancement);
 
-  loadPrayerTabsFromStorage();
+  hydratePrayerTabsFromState(serverState ? serverState.prayerTabs : null);
 
   let saveTimeout = null;
   prayerTextarea.addEventListener("input", () => {
@@ -3692,8 +3661,6 @@ function initRecipients() {
 
 /* --- Notes Mode --- */
 
-const NOTES_STORAGE_KEY = "bibleCompanion_notes";
-
 function showNotesStatus(msg) {
   const status = document.getElementById("notes-status");
   if (!status) return;
@@ -3711,7 +3678,7 @@ function showNotesStatus(msg) {
 function saveNotesText() {
   const textarea = document.getElementById("notes-textarea");
   if (textarea) {
-    localStorage.setItem(NOTES_STORAGE_KEY, textarea.value);
+    api.saveNotes(textarea.value);
   }
   showNotesStatus("Saved");
 }
@@ -3719,7 +3686,7 @@ function saveNotesText() {
 function restoreNotesText() {
   const textarea = document.getElementById("notes-textarea");
   if (textarea) {
-    textarea.value = localStorage.getItem(NOTES_STORAGE_KEY) || "";
+    textarea.value = (serverState && serverState.notes) || "";
   }
 }
 
@@ -3757,11 +3724,6 @@ async function enhanceNotesWithAI() {
   };
 
   try {
-    const headers = { "Content-Type": "application/json" };
-    if (provider.apiKey) {
-      headers["Authorization"] = `Bearer ${provider.apiKey}`;
-    }
-
     const REQUEST_TIMEOUT = 120000;
     const STREAM_IDLE_TIMEOUT = 30000;
     const abortController = new AbortController();
@@ -3771,12 +3733,10 @@ async function enhanceNotesWithAI() {
       abortController.abort();
     }, REQUEST_TIMEOUT);
 
-    const response = await fetch(chatCompletionsUrl(provider.endpoint), {
-      method: "POST",
-      headers: { ...headers, "Accept": "text/event-stream" },
-      body: JSON.stringify({ ...requestBody, stream: true }),
-      signal: abortController.signal
-    }).finally(() => clearTimeout(timeoutId));
+    const response = await api.aiChat(
+      { ...requestBody, providerId: provider.id, stream: true },
+      { signal: abortController.signal }
+    ).finally(() => clearTimeout(timeoutId));
 
     if (!response.ok) {
       const errText = await response.text();
@@ -3837,7 +3797,7 @@ async function enhanceNotesWithAI() {
       const undoBtn = document.getElementById("undo-notes-btn");
       if (undoBtn) undoBtn.disabled = false;
       showNotesStatus("Enhanced");
-      localStorage.setItem(NOTES_STORAGE_KEY, fullText);
+      api.saveNotes(fullText);
     } else {
       showNotesStatus("AI returned no content");
     }
@@ -3846,7 +3806,7 @@ async function enhanceNotesWithAI() {
       if (fullText) {
         textarea.value = fullText;
         showNotesStatus("Streaming interrupted. Partial result shown.");
-        localStorage.setItem(NOTES_STORAGE_KEY, fullText);
+        api.saveNotes(fullText);
       } else {
         showNotesStatus("Request aborted.");
       }
@@ -3870,7 +3830,7 @@ function undoNotesEnhancement() {
   const undoBtn = document.getElementById("undo-notes-btn");
   if (undoBtn) undoBtn.disabled = true;
   showNotesStatus("Undo");
-  localStorage.setItem(NOTES_STORAGE_KEY, original);
+  api.saveNotes(original);
 }
 
 function copyNotesToClipboard() {
@@ -3975,7 +3935,7 @@ function initNotesMode() {
       clearTimeout(saveTimeout);
       saveTimeout = setTimeout(() => {
         if (!isEnhancingNotes) {
-          localStorage.setItem(NOTES_STORAGE_KEY, notesTextarea.value);
+          api.saveNotes(notesTextarea.value);
           showNotesStatus("Auto-saved");
         }
       }, 800);

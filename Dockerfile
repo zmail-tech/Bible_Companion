@@ -1,10 +1,8 @@
-# Multi-stage: build nothing (static app), just serve with nginx
+# Static app + nginx reverse proxy for the API service
 FROM nginx:alpine AS runtime
 
-# Copy all static files into nginx's web root
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY . /usr/share/nginx/html
-
-# Nginx default config already works fine for static files
 
 EXPOSE 80
 

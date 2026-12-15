@@ -1,32 +1,12 @@
-// Settings modal and localStorage persistence
+// Settings modal and server-backed persistence.
+// All settings (including provider API keys) live in the server database;
+// the browser only ever sees providers with keys masked (hasKey flag).
 
-const STORAGE_KEY = "bibleCompanion_settings";
-const MODELS_STORAGE_KEY = "bibleCompanion_models";
-const EXPORT_KEYS = [
-  "bibleCompanion_settings",
-  "bibleCompanion_models",
-  "bibleCompanion_tabs",
-  "bibleCompanion_activeTabId",
-  "bibleCompanion_nextTabId",
-  "bibleCompanion_prayerTabs",
-  "bibleCompanion_activePrayerTabId",
-  "bibleCompanion_nextPrayerTabId",
-  "bibleCompanion_theme",
-  "bibleCompanion_splitter",
-  "bibleCompanion_notes",
-  "bibleCompanion_reviewState"
-];
+import * as api from "./api.js";
 
 const DEFAULT_SETTINGS = {
-  providers: [
-    {
-      id: "default",
-      name: "Default Provider",
-      endpoint: "https://api.openai.com/v1",
-      apiKey: ""
-    }
-  ],
-  activeProviderId: "default",
+  providers: [],
+  activeProviderId: null,
   prayerSignature: "\u2014 Bible Companion",
   emailGreeting: "",
   emailSubject: "Prayer List",
@@ -35,6 +15,9 @@ const DEFAULT_SETTINGS = {
 };
 
 let settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+
+// Server-side model lists: [{providerId, providerName, models: [...]}]
+let serverModelLists = [];
 
 function migrateOldSettings(oldSettings) {
   if (!oldSettings || !oldSettings.endpoint) return null;
@@ -83,7 +66,6 @@ function migrateModelsToSettings(data) {
   }
   return {
     ...data,
-    // Single-model app: promote any old prayer model to the one model setting
     commentaryModel: commentaryModel || data.commentaryModel || prayerModel || null
   };
 }
@@ -96,20 +78,35 @@ function hasNewModelFields(data) {
   return data && data.commentaryModel !== undefined;
 }
 
+// Users enter a simple base URL like http://192.168.1.229:8080/v1.
+function normalizeEndpoint(input) {
+  if (!input) return "";
+  let url = String(input).trim();
+  if (!url) return "";
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  url = url.replace(/\/+$/, "");
+  url = url.replace(/\/(chat\/)?completions$/i, "");
+  if (!/\/v\d+$/.test(url)) url += "/v1";
+  return url;
+}
+
 window.loadSettings = function(s) {
-  console.log("[settings] loadSettings called with:", s);
   if (s && !isNewFormat(s)) {
     s = migrateOldSettings(s);
-    console.log("[settings] After old settings migration:", s);
   }
   if (s && isNewFormat(s) && !hasNewModelFields(s)) {
     s = migrateModelsToSettings(s);
-    console.log("[settings] After model migration:", s);
   }
-  settings = s || JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
-  console.log("[settings] settings set to:", settings);
+  settings = s ? normalizeProviderEndpoints(s) : JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   window.settings = settings;
 };
+
+function normalizeProviderEndpoints(s) {
+  if (Array.isArray(s.providers)) {
+    s.providers = s.providers.map(p => ({ ...p, endpoint: normalizeEndpoint(p.endpoint) }));
+  }
+  return s;
+}
 
 export function getSettings() {
   return { ...settings };
@@ -129,7 +126,7 @@ export function getPrayerSignature() {
 
 export function setPrayerSignature(val) {
   settings.prayerSignature = val ?? "\u2014 Bible Companion";
-  saveSettingsLocally();
+  persistSettings();
 }
 
 export function getEmailSubject() {
@@ -138,7 +135,7 @@ export function getEmailSubject() {
 
 export function setEmailSubject(val) {
   settings.emailSubject = val ?? "Prayer List";
-  saveSettingsLocally();
+  persistSettings();
 }
 
 export function getEmailGreeting() {
@@ -147,7 +144,7 @@ export function getEmailGreeting() {
 
 export function setEmailGreeting(val) {
   settings.emailGreeting = val ?? "";
-  saveSettingsLocally();
+  persistSettings();
 }
 
 export function getCommentaryModel() {
@@ -161,7 +158,7 @@ export function getCommentaryModel() {
 
 export function setCommentaryModel(value) {
   settings.commentaryModel = value || null;
-  saveSettingsLocally();
+  persistSettings();
 }
 
 export function getCommentaryVerbosity() {
@@ -170,72 +167,40 @@ export function getCommentaryVerbosity() {
 
 export function setCommentaryVerbosity(value) {
   settings.commentaryVerbosity = value;
-  saveSettingsLocally();
+  persistSettings();
+}
+
+function persistSettings() {
+  api.saveSettings(settings);
+}
+
+// --- model lists (server-side cache) ---
+
+export async function loadModelLists(refresh = false) {
+  try {
+    serverModelLists = refresh ? await api.refreshModels() : await api.getCachedModels();
+  } catch (e) {
+    console.warn("[settings] Could not load model lists:", e.message);
+    serverModelLists = [];
+  }
+  return serverModelLists;
 }
 
 export function buildAggregatedModelList() {
-  const modelsStore = loadCachedModels();
   const result = [];
-  for (const provider of settings.providers) {
-    const cached = modelsStore && typeof modelsStore === "object"
-      ? (modelsStore[provider.endpoint]
-        // Legacy cache entries were keyed by endpoints with /chat/completions appended
-        || modelsStore[provider.endpoint + "/chat/completions"])
-      : null;
-    const models = cached || [];
-    for (const modelId of models) {
+  for (const entry of serverModelLists) {
+    const provider = getProviderById(entry.providerId);
+    if (!provider) continue;
+    for (const modelId of entry.models || []) {
       result.push({
-        providerId: provider.id,
-        providerName: provider.name,
+        providerId: entry.providerId,
+        providerName: entry.providerName || provider.name,
         modelId,
-        displayName: provider.name + " / " + modelId
+        displayName: (entry.providerName || provider.name) + " / " + modelId
       });
     }
   }
   return result;
-}
-
-export function loadSettingsLocally() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    console.log("[settings] Loading from localStorage, raw:", raw);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      console.log("[settings] Parsed settings:", parsed);
-      if (!isNewFormat(parsed)) {
-        const migrated = migrateOldSettings(parsed);
-        if (migrated) return migrateModelsToSettings(migrated);
-        return migrated;
-      }
-      if (!hasNewModelFields(parsed)) {
-        return migrateModelsToSettings(parsed);
-      }
-      if (Array.isArray(parsed.providers)) {
-        parsed.providers = parsed.providers.map(p => ({
-          ...p,
-          endpoint: normalizeEndpoint(p.endpoint)
-        }));
-      }
-      delete parsed.prayerModel;
-      delete parsed.smallModel;
-      if (parsed.prayerSignature === undefined || parsed.prayerSignature === null) {
-        parsed.prayerSignature = DEFAULT_SETTINGS.prayerSignature;
-      }
-      if (parsed.emailSubject === undefined || parsed.emailSubject === null) {
-        parsed.emailSubject = DEFAULT_SETTINGS.emailSubject;
-      }
-      if (parsed.emailGreeting === undefined || parsed.emailGreeting === null) {
-        parsed.emailGreeting = DEFAULT_SETTINGS.emailGreeting;
-      }
-      if (parsed.commentaryVerbosity === undefined || parsed.commentaryVerbosity === null) {
-        parsed.commentaryVerbosity = "normal";
-      }
-      return parsed;
-    }
-  } catch (e) {
-    console.error("[settings] Failed to load settings from localStorage:", e);
-  }
-  return null;
 }
 
 function showToast(message, duration) {
@@ -250,175 +215,79 @@ function showToast(message, duration) {
   }, duration);
 }
 
-function saveSettingsLocally() {
+// --- export / import (server state) ---
+
+async function exportAllData() {
   try {
-    const toSave = JSON.stringify(settings);
-    console.log("[settings] Saving to localStorage:", toSave);
-    localStorage.setItem(STORAGE_KEY, toSave);
-    console.log("[settings] Verifying saved data:", JSON.parse(localStorage.getItem(STORAGE_KEY)));
+    const state = await api.loadState();
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    a.href = url;
+    a.download = `bible-companion-backup-${ts}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   } catch (e) {
-    console.error("[settings] Failed to save settings to localStorage:", e);
+    showToast("Export failed: " + e.message, 4000);
   }
 }
 
-/* --- Export / Import --- */
-
-function gatherAllData() {
-  const data = {};
-  for (const key of EXPORT_KEYS) {
-    const val = localStorage.getItem(key);
-    if (val !== null) {
-      data[key] = val;
-    }
-  }
-  return data;
-}
-
-function exportAllData() {
-  const data = gatherAllData();
-  const json = JSON.stringify(data, null, 2);
-  const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  a.href = url;
-  a.download = `bible-companion-backup-${ts}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-function importAllData(file, statusEl) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const data = JSON.parse(reader.result);
-        if (typeof data !== "object" || Array.isArray(data)) {
-          reject(new Error("Invalid backup file format."));
-          return;
-        }
-        const imported = [];
-        for (const key of EXPORT_KEYS) {
-          if (data[key] !== undefined) {
-            let val = data[key];
-            if (typeof val !== "string") {
-              val = JSON.stringify(val);
-            }
-            localStorage.setItem(key, val);
-            imported.push(key);
-          }
-        }
-        resolve(imported);
-      } catch (e) {
-        reject(new Error("Could not parse the backup file: " + e.message));
-      }
-    };
-    reader.onerror = () => reject(new Error("Could not read the file."));
-    reader.readAsText(file);
-  });
-}
-
-export { exportAllData, importAllData };
-
-// Users enter a simple base URL like http://192.168.1.229:8080/v1 or
-// https://api.openai.com/v1. We normalize it and append path segments
-// (/chat/completions, /models) internally where needed.
-function normalizeEndpoint(input) {
-  if (!input) return "";
-  let url = String(input).trim();
-  if (!url) return "";
-  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
-  url = url.replace(/\/+$/, "");
-  // Strip a legacy /chat/completions or /completions suffix
-  url = url.replace(/\/(chat\/)?completions$/i, "");
-  // Ensure it ends with a version segment like /v1
-  if (!/\/v\d+$/.test(url)) url += "/v1";
-  return url;
-}
-
-export function chatCompletionsUrl(endpoint) {
-  if (!endpoint) return "";
-  return endpoint.replace(/\/+$/, "") + "/chat/completions";
-}
-
-function deriveModelsUrl(endpointUrl) {
+async function importAllData(file) {
+  const text = await file.text();
+  let data;
   try {
-    let url = endpointUrl.replace(/\/+$/, "");
-    if (url.endsWith("/models")) return url;
-    const v1Idx = url.indexOf("/v1");
-    if (v1Idx !== -1) {
-      return url.slice(0, v1Idx + 3) + "/models";
-    }
-    return url + "/v1/models";
+    data = JSON.parse(text);
   } catch {
-    return endpointUrl;
+    throw new Error("Could not parse the backup file.");
   }
-}
-
-async function fetchModels(modelsUrl, apiKey) {
-  try {
-    const opts = {
-      method: "GET",
-      headers: { "Accept": "application/json" }
-    };
-    if (apiKey) {
-      opts.headers["Authorization"] = `Bearer ${apiKey}`;
-    }
-    const res = await fetch(modelsUrl, opts);
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data && Array.isArray(data.data)) {
-      return data.data.map(m => typeof m === "string" ? m : m.id).filter(Boolean);
-    }
-    return null;
-  } catch {
-    return null;
+  if (typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Invalid backup file format.");
   }
+  const imported = [];
+  if (data.settings) {
+    await api.saveSettings(data.settings);
+    imported.push("settings");
+  }
+  if (data.ui) {
+    await api.saveUi(data.ui);
+    imported.push("ui");
+  }
+  if (typeof data.notes === "string") {
+    await api.saveNotes(data.notes);
+    imported.push("notes");
+  }
+  if (data.review && typeof data.review === "object") {
+    await api.saveReview(data.review);
+    imported.push("review");
+  }
+  if (data.tabs && Array.isArray(data.tabs.tabs)) {
+    await api.saveTabs(data.tabs.tabs, data.tabs.activeTabId, data.tabs.nextTabId);
+    imported.push("tabs");
+  }
+  if (data.prayerTabs && Array.isArray(data.prayerTabs.tabs)) {
+    await api.savePrayerTabs(data.prayerTabs.tabs, data.prayerTabs.activePrayerTabId, data.prayerTabs.nextPrayerTabId);
+    imported.push("prayerTabs");
+  }
+  return imported;
 }
 
-function loadCachedModels() {
-  try {
-    const raw = localStorage.getItem(MODELS_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return null;
-}
-
-function cacheModels(endpoint, models) {
-  try {
-    let store = {};
-    const raw = localStorage.getItem(MODELS_STORAGE_KEY);
-    if (raw) {
-      try { store = JSON.parse(raw); } catch {}
-    }
-    if (typeof store !== "object" || Array.isArray(store)) store = {};
-    store[endpoint] = models;
-    localStorage.setItem(MODELS_STORAGE_KEY, JSON.stringify(store));
-  } catch {}
-}
-
-function clearCachedModels() {
-  try {
-    localStorage.removeItem(MODELS_STORAGE_KEY);
-  } catch {}
-}
+// --- provider CRUD (in-memory + debounced server save) ---
 
 function addProvider(data) {
-  console.log("[settings] addProvider called with:", data);
   const id = data.id || `provider_${Date.now()}`;
   const provider = {
     id,
     name: data.name || "",
     endpoint: normalizeEndpoint(data.endpoint) || "",
-    apiKey: data.apiKey || ""
+    apiKey: data.apiKey || "",
+    hasKey: false
   };
-  console.log("[settings] Created provider:", provider);
   settings.providers.push(provider);
   settings.activeProviderId = id;
-  console.log("[settings] providers array before save:", settings.providers);
-  saveSettingsLocally();
+  persistSettings();
   return provider;
 }
 
@@ -430,7 +299,7 @@ function deleteProvider(id) {
   if (settings.activeProviderId === id) {
     settings.activeProviderId = settings.providers[0]?.id || null;
   }
-  saveSettingsLocally();
+  persistSettings();
   return true;
 }
 
@@ -438,18 +307,25 @@ function updateProvider(id, data) {
   const provider = getProviderById(id);
   if (!provider) return false;
   if (data.endpoint !== undefined) provider.endpoint = normalizeEndpoint(data.endpoint);
-  if (data.apiKey !== undefined) provider.apiKey = data.apiKey;
+  if (data.apiKey !== undefined && data.apiKey !== "") {
+    // Only overwrite the stored key when the user actually typed a new one;
+    // an empty value means "keep the server-side key".
+    provider.apiKey = data.apiKey;
+    provider.hasKey = true;
+  }
   if (data.name !== undefined) provider.name = data.name;
-  saveSettingsLocally();
+  persistSettings();
   return true;
 }
 
 function setActiveProvider(id) {
   if (getProviderById(id)) {
     settings.activeProviderId = id;
-    saveSettingsLocally();
+    persistSettings();
   }
 }
+
+// --- settings modal ---
 
 function populateModelDropdowns() {
   const aggregated = buildAggregatedModelList();
@@ -468,6 +344,7 @@ function populateModelDropdowns() {
 
 function initSettingsModal() {
   const modal = document.getElementById("settings-modal");
+  if (!modal) return;
   const openBtn = document.getElementById("settings-btn");
   const closeBtn = document.getElementById("close-settings");
   const overlay = modal.querySelector(".modal-overlay");
@@ -509,6 +386,9 @@ function initSettingsModal() {
     if (paneName === "models") {
       populateModelDropdowns();
     }
+    if (paneName === "account") {
+      renderAccountPane();
+    }
   }
 
   function populateProviderList() {
@@ -537,13 +417,8 @@ function initSettingsModal() {
 
   function updateContextCard(provider) {
     if (!contextNameEl || !contextEndpointEl) return;
-    if (provider) {
-      contextNameEl.textContent = provider.name;
-      contextEndpointEl.textContent = provider.endpoint;
-    } else {
-      contextNameEl.textContent = "";
-      contextEndpointEl.textContent = "";
-    }
+    contextNameEl.textContent = provider ? provider.name : "";
+    contextEndpointEl.textContent = provider ? provider.endpoint : "";
   }
 
   function getSelectedProvider() {
@@ -554,11 +429,13 @@ function initSettingsModal() {
     if (!provider) return;
     providerNameInput.value = provider.name;
     endpointInput.value = provider.endpoint;
-    if (provider.apiKey) {
-      apiKeyInput.value = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+    if (provider.hasKey || provider.apiKey) {
+      apiKeyInput.value = "";
+      apiKeyInput.placeholder = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022 (key stored on server)";
       apiKeyInput.dataset.hasKey = "true";
     } else {
       apiKeyInput.value = "";
+      apiKeyInput.placeholder = "sk-...";
       apiKeyInput.dataset.hasKey = "false";
     }
     updateContextCard(provider);
@@ -574,8 +451,7 @@ function initSettingsModal() {
     populateProviderForm(active);
     statusEl.className = "status-message";
     statusEl.textContent = "";
-    const savedTheme = localStorage.getItem("bibleCompanion_theme") || "light";
-    themeSelect.value = savedTheme;
+    themeSelect.value = window.getCurrentTheme ? window.getCurrentTheme() : "light";
     prayerSignatureInput.value = getPrayerSignature();
     if (emailGreetingInput) emailGreetingInput.value = getEmailGreeting();
     if (emailSubjectInput) emailSubjectInput.value = getEmailSubject();
@@ -583,6 +459,8 @@ function initSettingsModal() {
     switchSettingsPane("general");
     modal.classList.add("active");
     if (window.updateProviderStatus) window.updateProviderStatus();
+    // Re-evaluate account pane visibility now that the user is known
+    initAccountPane();
   }
 
   function closeModal() {
@@ -592,22 +470,6 @@ function initSettingsModal() {
   function setStatus(message, type) {
     statusEl.textContent = message;
     statusEl.className = `status-message ${type}`;
-  }
-
-  async function validateConnection(endpoint, apiKey) {
-    try {
-      const opts = {
-        method: "GET",
-        headers: { "Accept": "application/json" }
-      };
-      if (apiKey) {
-        opts.headers["Authorization"] = `Bearer ${apiKey}`;
-      }
-      const res = await fetch(deriveModelsUrl(endpoint), opts);
-      return res.status < 500;
-    } catch {
-      return false;
-    }
   }
 
   // --- Event Listeners ---
@@ -622,22 +484,8 @@ function initSettingsModal() {
 
   themeSelect.addEventListener("change", () => {
     const theme = themeSelect.value;
-    localStorage.setItem("bibleCompanion_theme", theme);
-    if (window.applyTheme) {
-      window.applyTheme(theme);
-    } else {
-      const html = document.documentElement;
-      if (theme === "light") {
-        html.removeAttribute("data-theme");
-      } else {
-        html.setAttribute("data-theme", theme);
-      }
-      const themeColors = { light: "#d4c5a9", dark: "#1a1a2e", modern: "#13151b" };
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) {
-        meta.content = themeColors[theme] || themeColors.light;
-      }
-    }
+    api.saveUi({ theme });
+    if (window.applyTheme) window.applyTheme(theme);
   });
 
   apiKeyInput.addEventListener("input", () => {
@@ -651,26 +499,20 @@ function initSettingsModal() {
 
   refreshAllBtn.addEventListener("click", async () => {
     setStatus("Fetching models from all providers...", "");
-    let totalModels = 0;
-    let failures = 0;
-
-    for (const provider of settings.providers) {
-      const modelsUrl = deriveModelsUrl(provider.endpoint);
-      const models = await fetchModels(modelsUrl, provider.apiKey);
-      if (models && models.length > 0) {
-        cacheModels(provider.endpoint, models);
-        totalModels += models.length;
+    refreshAllBtn.disabled = true;
+    try {
+      const lists = await loadModelLists(true);
+      const totalModels = lists.reduce((n, l) => n + (l.models ? l.models.length : 0), 0);
+      const failures = lists.filter(l => !l.models || l.models.length === 0).length;
+      populateModelDropdowns();
+      if (window.refreshHeaderModelSelect) window.refreshHeaderModelSelect();
+      if (failures === lists.length && lists.length > 0) {
+        setStatus("Could not fetch models from any provider.", "error");
       } else {
-        failures++;
+        setStatus(`Found ${totalModels} models across ${lists.length - failures} provider(s).`, "success");
       }
-    }
-
-    populateModelDropdowns();
-
-    if (failures === settings.providers.length) {
-      setStatus("Could not fetch models from any provider.", "error");
-    } else {
-      setStatus(`Found ${totalModels} models across ${settings.providers.length - failures} provider(s).`, "success");
+    } finally {
+      refreshAllBtn.disabled = false;
     }
   });
 
@@ -701,21 +543,14 @@ function initSettingsModal() {
 
   resetBtn.addEventListener("click", () => {
     settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
-    clearCachedModels();
-    saveSettingsLocally();
+    persistSettings();
     populateProviderList();
     const active = getActiveProvider();
     populateProviderForm(active);
     updateDeleteButtonState();
-    if (prayerSignatureInput) {
-      prayerSignatureInput.value = getPrayerSignature();
-    }
-    if (emailGreetingInput) {
-      emailGreetingInput.value = getEmailGreeting();
-    }
-    if (emailSubjectInput) {
-      emailSubjectInput.value = getEmailSubject();
-    }
+    if (prayerSignatureInput) prayerSignatureInput.value = getPrayerSignature();
+    if (emailGreetingInput) emailGreetingInput.value = getEmailGreeting();
+    if (emailSubjectInput) emailSubjectInput.value = getEmailSubject();
     populateModelDropdowns();
     setStatus("Settings reset to defaults.", "success");
   });
@@ -725,9 +560,7 @@ function initSettingsModal() {
   const importStatus = document.getElementById("import-status");
 
   if (exportBtn) {
-    exportBtn.addEventListener("click", () => {
-      exportAllData();
-    });
+    exportBtn.addEventListener("click", exportAllData);
   }
 
   if (importBtn) {
@@ -743,12 +576,10 @@ function initSettingsModal() {
         try {
           const imported = await importAllData(file);
           if (importStatus) {
-            importStatus.textContent = `Imported ${imported.length} data keys. Reloading...`;
+            importStatus.textContent = `Imported ${imported.length} data sections. Reloading...`;
             importStatus.className = "status-message success";
           }
-          setTimeout(() => {
-            location.reload();
-          }, 1200);
+          setTimeout(() => location.reload(), 1200);
         } catch (err) {
           if (importStatus) {
             importStatus.textContent = err.message;
@@ -765,11 +596,6 @@ function initSettingsModal() {
 
     const newEndpoint = normalizeEndpoint(endpointInput.value);
     endpointInput.value = newEndpoint;
-    const rawApiKey = apiKeyInput.value;
-
-    const useExistingKey = apiKeyInput.dataset.hasKey === "true";
-    const provider = getSelectedProvider();
-    const actualApiKey = useExistingKey ? (provider?.apiKey || "") : rawApiKey;
 
     if (!newEndpoint) {
       setStatus("Endpoint URL is required.", "error");
@@ -777,45 +603,156 @@ function initSettingsModal() {
       return;
     }
 
+    const provider = getSelectedProvider();
     if (provider) {
       updateProvider(provider.id, {
         name: providerNameInput.value.trim() || "Unnamed Provider",
         endpoint: newEndpoint,
-        apiKey: actualApiKey
+        apiKey: apiKeyInput.value.trim() // empty = keep the server-side key
       });
     }
 
     setStatus("Testing connection...", "");
-    const isConnected = await validateConnection(newEndpoint, actualApiKey);
-
-    if (isConnected) {
-      setStatus("Settings saved. Connection successful.", "success");
-      showToast("Settings saved.");
-    } else {
-      setStatus("Settings saved, but connection test could not reach the endpoint. Check the URL and API key.", "warning");
-      showToast("Settings saved.");
+    try {
+      // Flush the debounced settings save first so the test sees the new endpoint/key
+      await api.saveSettingsNow(settings);
+      const result = await api.testProvider(provider ? provider.id : null);
+      if (result.ok) {
+        setStatus(`Settings saved. Connection successful (${result.count} models available).`, "success");
+        loadModelLists(false).then(populateModelDropdowns);
+      } else {
+        setStatus("Settings saved, but the endpoint could not be reached or rejected the key.", "warning");
+      }
+    } catch (err) {
+      setStatus("Settings saved, but the connection test failed: " + err.message, "warning");
     }
+    showToast("Settings saved.");
     if (window.updateProviderStatus) window.updateProviderStatus();
     if (prayerSignatureInput) {
-      const newSig = prayerSignatureInput.value.trim();
-      setPrayerSignature(newSig);
+      setPrayerSignature(prayerSignatureInput.value.trim());
       if (window.updatePrayerSignatureDisplay) window.updatePrayerSignatureDisplay();
     }
-    if (emailGreetingInput) {
-      const newGreeting = emailGreetingInput.value;
-      setEmailGreeting(newGreeting);
-    }
-    if (emailSubjectInput) {
-      const newSubj = emailSubjectInput.value.trim();
-      setEmailSubject(newSubj);
-    }
+    if (emailGreetingInput) setEmailGreeting(emailGreetingInput.value);
+    if (emailSubjectInput) setEmailSubject(emailSubjectInput.value.trim());
   });
 
   renderSettingsSidebar();
+  initAccountPane();
+}
+
+// --- account / admin pane ---
+
+let accountPaneBound = false;
+
+function initAccountPane() {
+  const pane = document.querySelector('[data-settings-pane="account"]');
+  if (!pane) return;
+  const navItem = document.querySelector('[data-settings-pane="account"].settings-nav-item');
+
+  const user = api.getUser();
+  if (!user) return;
+  if (navItem) navItem.style.display = "";
+  if (!user.is_admin && navItem) navItem.style.display = "none";
+
+  const whoEl = document.getElementById("account-who");
+  if (whoEl) {
+    whoEl.textContent = `Signed in as ${user.display_name || user.username}${user.is_admin ? " (admin)" : ""}`;
+  }
+  const logoutBtn = document.getElementById("account-logout-btn");
+  if (logoutBtn && !accountPaneBound) {
+    accountPaneBound = true;
+    logoutBtn.addEventListener("click", async () => {
+      api.flushSaves();
+      await api.logout();
+      location.reload();
+    });
+  }
+}
+
+async function renderAccountPane() {
+  const listEl = document.getElementById("admin-user-list");
+  const statusEl = document.getElementById("admin-status");
+  const user = api.getUser();
+  if (!user || !user.is_admin) return;
+
+  if (listEl) {
+    listEl.innerHTML = "";
+    try {
+      const users = await api.listUsers();
+      for (const u of users) {
+        const row = document.createElement("div");
+        row.className = "admin-user-row";
+        const label = document.createElement("span");
+        label.textContent = `${u.display_name || u.username} (@${u.username})${u.is_admin ? " — admin" : ""}`;
+        row.appendChild(label);
+        if (u.id !== user.id) {
+          const resetBtn = document.createElement("button");
+          resetBtn.type = "button";
+          resetBtn.className = "btn-secondary btn-small";
+          resetBtn.textContent = "Reset password";
+          resetBtn.addEventListener("click", async () => {
+            const pw = prompt(`New password for @${u.username} (min 6 characters):`);
+            if (!pw) return;
+            try {
+              await api.resetUserPassword(u.id, pw);
+              if (statusEl) { statusEl.textContent = `Password reset for @${u.username}.`; statusEl.className = "status-message success"; }
+            } catch (e) {
+              if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
+            }
+          });
+          row.appendChild(resetBtn);
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-danger btn-small";
+          delBtn.textContent = "Delete";
+          delBtn.addEventListener("click", async () => {
+            if (!confirm(`Delete @${u.username} and all their data?`)) return;
+            try {
+              await api.deleteUser(u.id);
+              renderAccountPane();
+            } catch (e) {
+              if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
+            }
+          });
+          row.appendChild(delBtn);
+        }
+        listEl.appendChild(row);
+      }
+    } catch (e) {
+      if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
+    }
+  }
+}
+
+function bindAdminCreateForm() {
+  const createBtn = document.getElementById("admin-create-btn");
+  if (!createBtn) return;
+  createBtn.addEventListener("click", async () => {
+    const usernameEl = document.getElementById("admin-new-username");
+    const passwordEl = document.getElementById("admin-new-password");
+    const statusEl = document.getElementById("admin-status");
+    const username = usernameEl.value.trim();
+    const password = passwordEl.value;
+    if (!username || password.length < 6) {
+      if (statusEl) { statusEl.textContent = "Username and a password of at least 6 characters are required."; statusEl.className = "status-message error"; }
+      return;
+    }
+    try {
+      await api.createUser(username, password);
+      usernameEl.value = "";
+      passwordEl.value = "";
+      if (statusEl) { statusEl.textContent = `User @${username.toLowerCase()} created.`; statusEl.className = "status-message success"; }
+      renderAccountPane();
+    } catch (e) {
+      if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
+    }
+  });
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initSettingsModal);
+  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindAdminCreateForm(); });
 } else {
   initSettingsModal();
+  bindAdminCreateForm();
 }

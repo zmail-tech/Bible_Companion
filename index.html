@@ -313,6 +313,7 @@
             <button type="button" class="settings-nav-item active" data-settings-pane="general">General</button>
             <button type="button" class="settings-nav-item" data-settings-pane="providers">Providers</button>
             <button type="button" class="settings-nav-item" data-settings-pane="models">Models</button>
+            <button type="button" class="settings-nav-item" data-settings-pane="account">Account</button>
           </nav>
 
           <div class="settings-panes">
@@ -418,6 +419,34 @@
 
               <div id="connection-status" class="status-message"></div>
             </section>
+
+            <section data-settings-pane="account" class="settings-pane">
+              <div class="settings-section-header primary-section">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>Account</span>
+              </div>
+              <p id="account-who" class="form-hint"></p>
+              <div class="form-actions">
+                <button type="button" id="account-logout-btn" class="btn-secondary">Sign out</button>
+              </div>
+
+              <div class="settings-section-header">
+                <span>Users (admin)</span>
+              </div>
+              <div id="admin-user-list"></div>
+              <div class="form-group">
+                <label for="admin-new-username">New username</label>
+                <input type="text" id="admin-new-username" autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label for="admin-new-password">New password</label>
+                <input type="password" id="admin-new-password" autocomplete="new-password">
+              </div>
+              <div class="form-actions">
+                <button type="button" id="admin-create-btn" class="btn-secondary">Create user</button>
+              </div>
+              <div id="admin-status" class="status-message"></div>
+            </section>
           </div>
         </div>
 
@@ -477,6 +506,28 @@
   </div>
 
   <div id="toast-notification" class="toast-notification"></div>
+
+  <div id="login-overlay" class="login-overlay">
+    <div class="login-card">
+      <h2>Bible Companion</h2>
+      <p class="login-subtitle">Sign in to sync your notes, prayers, and settings.</p>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" autocomplete="username" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" autocomplete="current-password">
+        </div>
+        <div id="login-error" class="status-message error"></div>
+        <div class="form-actions login-actions">
+          <button type="submit" class="btn-primary">Sign in</button>
+          <button type="button" id="login-register-btn" class="btn-secondary">Create account</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <script type="module" src="js/settings.js"></script>
   <script type="module" src="js/bible.js"></script>

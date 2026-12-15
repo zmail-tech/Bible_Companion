@@ -1,4 +1,4 @@
-const CACHE_NAME = "bible-companion-v5";
+const CACHE_NAME = "bible-companion-v6";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const STATIC_ASSETS = [
   "./js/app.js",
   "./js/bible.js",
   "./js/settings.js",
+  "./js/api.js",
   "./manifest.json"
 ];
 const DATA_ASSETS = [
@@ -26,8 +27,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((k) => k !== CACHE_NAME)
-          .map((k) => caches.delete(k))
+        keys
+          .filter((key) => key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
       );
     })
   );
@@ -37,7 +39,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  if (url.pathname.includes("/chat/completions") || url.pathname.includes("api.")) {
+  // Never intercept or cache API traffic (auth, state, AI proxy)
+  if (url.pathname.startsWith("/api/") || url.pathname.includes("/chat/completions")) {
     return;
   }
 

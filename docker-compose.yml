@@ -1,12 +1,42 @@
 services:
-  bible-companion:
+  db:
+    image: postgres:16-alpine
+    container_name: bible-companion-db
+    environment:
+      POSTGRES_USER: bible
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bible}
+      POSTGRES_DB: bible
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Database is internal-only; not published to the host network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bible -d bible"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build: ./server
+    image: ghcr.io/zmail-tech/bible_companion_api:latest
+    container_name: bible-companion-api
+    environment:
+      DATABASE_URL: postgresql://bible:${POSTGRES_PASSWORD:-bible}@db:5432/bible
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-1}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: .
     image: ghcr.io/zmail-tech/bible_companion:latest
     container_name: bible-companion
     ports:
-      - "8080:80"
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - api
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/index.html"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+
+volumes:
+  pgdata:
