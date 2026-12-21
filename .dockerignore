@@ -8,3 +8,4 @@ scripts
 server
 docker-compose.yml
 bsb-data
+data/bsb-strongs.json

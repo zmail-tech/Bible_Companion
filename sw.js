@@ -1,4 +1,4 @@
-const CACHE_NAME = "bible-companion-v11";
+const CACHE_NAME = "bible-companion-v12";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -8,9 +8,6 @@ const STATIC_ASSETS = [
   "./js/settings.js",
   "./js/api.js",
   "./manifest.json"
-];
-const DATA_ASSETS = [
-  "./data/bsb-strongs.json"
 ];
 
 self.addEventListener("install", (event) => {

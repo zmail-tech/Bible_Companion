@@ -19,7 +19,7 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { loadBibleData, isLoaded, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js";
 import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, buildAggregatedModelList, getSettings, loadModelLists } from "./settings.js";
 import * as api from "./api.js";
 
@@ -644,10 +644,10 @@ function formatVerseRange(book, chapter, startVerse, endVerse) {
   return `${book} ${chapter}:${startVerse}-${endVerse}`;
 }
 
-function getSelectedVersesText() {
+async function getSelectedVersesText() {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const verseMap = {};
@@ -666,10 +666,10 @@ function getSelectedVersesText() {
   return parts.join("\n");
 }
 
-function getSelectedVersesWithReference() {
+async function getSelectedVersesWithReference() {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const verseMap = {};
@@ -688,10 +688,10 @@ function getSelectedVersesWithReference() {
   return parts.join("\n");
 }
 
-function getSelectedVersesWithVersion(version) {
+async function getSelectedVersesWithVersion(version) {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const verseMap = {};
@@ -710,10 +710,10 @@ function getSelectedVersesWithVersion(version) {
   return parts.join("\n");
 }
 
-function getChapterTextOnly() {
+async function getChapterTextOnly() {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const parts = [];
@@ -725,10 +725,10 @@ function getChapterTextOnly() {
   return parts.join("\n");
 }
 
-function getChapterWithReference() {
+async function getChapterWithReference() {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const parts = [];
@@ -740,10 +740,10 @@ function getChapterWithReference() {
   return parts.join("\n");
 }
 
-function getChapterWithVersion(version) {
+async function getChapterWithVersion(version) {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const parts = [];
@@ -773,7 +773,7 @@ function initCopyControls() {
 
   if (!copyTextBtn || !includeVersion || !includeReference) return;
 
-  copyTextBtn.addEventListener("click", () => {
+  copyTextBtn.addEventListener("click", async () => {
     const tab = getActiveTab();
     if (!tab) return;
 
@@ -802,10 +802,16 @@ function initCopyControls() {
     }
 
     let text;
-    if (tab.selectedVerses.size > 0) {
-      text = getSelectedVersesText();
-    } else {
-      text = getChapterTextOnly();
+    try {
+      if (tab.selectedVerses.size > 0) {
+        text = await getSelectedVersesText();
+      } else {
+        text = await getChapterTextOnly();
+      }
+    } catch (err) {
+      console.error("Error loading Bible data:", err);
+      showToast("Failed to load Bible data");
+      return;
     }
 
     if (suffix) {
@@ -958,6 +964,7 @@ function sendToAIWithIntent(intentKey) {
 }
 
 async function startApp() {
+  registerServiceWorker();
   initTheme();
   initSplitter();
   initAiPanelCollapse();
@@ -972,18 +979,11 @@ async function startApp() {
   initAiInput();
   initCopyControls();
 
-  const success = await loadBibleData();
-  if (success) {
-    const restored = hydrateTabsFromState(serverState ? serverState.tabs : null);
-    if (!restored) {
-      createTab("Genesis", 1);
-    }
-  } else {
-    document.getElementById("verse-container").innerHTML =
-      '<p class="selection-hint">Failed to load Bible data. Check that data/bsb-strongs.json is accessible.</p>';
+  const restored = hydrateTabsFromState(serverState ? serverState.tabs : null);
+  if (!restored) {
+    createTab("Genesis", 1);
   }
 
-  registerServiceWorker();
   initPrayerMode();
   initNotesMode();
 }
@@ -1146,16 +1146,34 @@ function bindNavigationEvents() {
 
 // --- Verse Rendering ---
 
-function renderChapter() {
+let chapterRenderGeneration = 0;
+
+async function renderChapter() {
+  const generation = ++chapterRenderGeneration;
   const container = document.getElementById("verse-container");
   const tab = getActiveTab();
   if (!tab) return;
-  const items = getChapterItems(tab.book, tab.chapter);
+  const book = tab.book;
+  const chapter = tab.chapter;
+
+  container.innerHTML = `<p class="selection-hint">Loading ${escapeHtml(book)} ${chapter}...</p>`;
   tab.selectedVerses.clear();
   updateSendButtonState();
 
+  let items;
+  try {
+    items = await getChapterItems(book, chapter);
+  } catch (err) {
+    if (generation !== chapterRenderGeneration) return;
+    console.error("Error loading Bible data:", err);
+    container.innerHTML = `<p class="selection-hint">Failed to load ${escapeHtml(book)} ${chapter}. Check that the book data is accessible.</p>`;
+    return;
+  }
+  if (generation !== chapterRenderGeneration) return;
+
   if (!items || items.length === 0) {
     container.innerHTML = '<p class="selection-hint">No verses available for this chapter.</p>';
+    prefetchAdjacent(book, chapter);
     return;
   }
 
@@ -1163,7 +1181,7 @@ function renderChapter() {
 
   const chapterHeading = document.createElement("div");
   chapterHeading.className = "chapter-heading";
-  chapterHeading.textContent = `${tab.book} ${tab.chapter}`;
+  chapterHeading.textContent = `${book} ${chapter}`;
   container.appendChild(chapterHeading);
 
   const textBlock = document.createElement("div");
@@ -1235,13 +1253,13 @@ function renderChapter() {
         <polyline points="15 18 9 12 15 6"></polyline>
       </svg>
     </button>
-    <span id="bottom-chapter-display">${tab.chapter}</span>
+    <span id="bottom-chapter-display">${chapter}</span>
     <button id="bottom-next-chapter" class="bottom-nav-arrow" aria-label="Next chapter">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="9 18 15 12 9 6"></polyline>
       </svg>
     </button>
-    <span id="bottom-book-label">${escapeHtml(tab.book)}</span>
+    <span id="bottom-book-label">${escapeHtml(book)}</span>
   `;
   container.appendChild(bottomNav);
 
@@ -1283,6 +1301,7 @@ function renderChapter() {
 
   setupVerseSelection(textBlock);
   setupStrongTooltips(textBlock);
+  prefetchAdjacent(book, chapter);
 }
 
 // --- Verse Selection ---
@@ -1380,10 +1399,10 @@ function setupVerseSelection(container) {
   });
 }
 
-function getSelectedText() {
+async function getSelectedText() {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const verseMap = {};
@@ -1402,10 +1421,10 @@ function getSelectedText() {
   return `${formatReference(tab.book, tab.chapter, "")}\n\n${parts.join("\n")}`;
 }
 
-function getChapterText() {
+async function getChapterText() {
   const tab = getActiveTab();
   if (!tab) return "";
-  const verses = getChapter(tab.book, tab.chapter);
+  const verses = await getChapter(tab.book, tab.chapter);
   if (!verses || !verses.length) return "";
 
   const parts = [];
@@ -1553,9 +1572,17 @@ async function sendToAI(intentKey, followUpText) {
     return;
   }
   const provider = commentaryConfig.provider;
-  const selectedText = tab.selectedVerses.size > 0 ? getSelectedText() : getChapterText();
   const responseEl = document.getElementById("ai-response");
   const statusEl = document.getElementById("ai-status");
+  let selectedText;
+  try {
+    selectedText = tab.selectedVerses.size > 0 ? await getSelectedText() : await getChapterText();
+  } catch (err) {
+    console.error("Error loading Bible data:", err);
+    responseEl.innerHTML = '<p style="color: var(--error);">Failed to load Bible data. Please try again.</p>';
+    statusEl.textContent = "Failed to load Bible data";
+    return;
+  }
 
   isLoading = true;
   try {
@@ -2889,18 +2916,26 @@ function updateChapterOptions(book, chapterSelect) {
   }
 }
 
-function updateVerseRangeHint(chapterSelect, startInput, endInput) {
+async function updateVerseRangeHint(chapterSelect, startInput, endInput) {
   const entry = chapterSelect.closest(".passage-entry");
   const bookSelect = entry ? entry.querySelector(".passage-book-select") : null;
   const book = bookSelect ? bookSelect.value : "";
   const chapter = chapterSelect.value;
   let hint = "Verse numbers";
   if (book && chapter) {
-    const verses = getChapter(book, parseInt(chapter, 10));
-    if (verses && verses.length > 0) {
-      hint = `Verses 1–${verses.length}`;
-      startInput.max = String(verses.length);
-      endInput.max = String(verses.length);
+    const chapterNum = parseInt(chapter, 10);
+    try {
+      const verses = await getChapter(book, chapterNum);
+      if (bookSelect.value !== book || chapterSelect.value !== chapter) return;
+      if (verses && verses.length > 0) {
+        hint = `Verses 1–${verses.length}`;
+        startInput.max = String(verses.length);
+        endInput.max = String(verses.length);
+      }
+    } catch (err) {
+      if (bookSelect.value !== book || chapterSelect.value !== chapter) return;
+      console.error("Error loading Bible data:", err);
+      hint = `Could not load ${book} chapter ${chapterNum}.`;
     }
   }
   startInput.title = hint;
@@ -2914,7 +2949,7 @@ function updateGenerateButtonState() {
   btn.disabled = !valid;
 }
 
-function validatePassages() {
+async function validatePassages() {
   const errorEl = document.getElementById("review-error");
   if (errorEl) errorEl.style.display = "none";
 
@@ -2927,7 +2962,14 @@ function validatePassages() {
       showReviewError(`Invalid verse range "${p.verses}" for ${p.book} ${p.chapter}.`);
       return null;
     }
-    const chapterVerses = getChapter(p.book, chapterNum);
+    let chapterVerses;
+    try {
+      chapterVerses = await getChapter(p.book, chapterNum);
+    } catch (err) {
+      console.error("Error loading Bible data:", err);
+      showReviewError(`Could not load ${p.book} chapter ${chapterNum}.`);
+      return null;
+    }
     if (!chapterVerses) {
       showReviewError(`Could not load ${p.book} chapter ${chapterNum}.`);
       return null;
@@ -2956,10 +2998,17 @@ function showReviewError(msg) {
   }
 }
 
-function buildPassageText(validated) {
+async function buildPassageText(validated) {
   const parts = [];
   for (const p of validated) {
-    const verses = getChapter(p.book, p.chapter);
+    let verses;
+    try {
+      verses = await getChapter(p.book, p.chapter);
+    } catch (err) {
+      console.error("Error loading Bible data:", err);
+      showReviewError(`Could not load ${p.book} chapter ${p.chapter}.`);
+      return null;
+    }
     if (!verses) continue;
     const verseMap = {};
     for (const v of verses) {
@@ -2979,10 +3028,11 @@ function buildPassageText(validated) {
 }
 
 async function generateQuiz() {
-  const validated = validatePassages();
+  const validated = await validatePassages();
   if (!validated) return;
 
-  const passageText = buildPassageText(validated);
+  const passageText = await buildPassageText(validated);
+  if (passageText === null) return;
   const commentaryConfig = getCommentaryModel();
   if (!commentaryConfig) {
     showReviewError("Commentary model not configured. Please set a Commentary Model in Settings.");
