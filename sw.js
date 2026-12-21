@@ -1,4 +1,4 @@
-const CACHE_NAME = "bible-companion-v13";
+const CACHE_NAME = "bible-companion-v14";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -42,23 +42,22 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(event.request).then((response) => {
-        if (!response || response.status !== 200 || response.type !== "basic") {
-          return response;
-        }
-
-        const responseToCache = response.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseToCache);
-        });
-
+    // Revalidate static assets so a cached HTML/JS pair cannot come from
+    // different application versions. Fall back to the cache only offline.
+    fetch(event.request).then((response) => {
+      if (!response || response.status !== 200 || response.type !== "basic") {
         return response;
-      }).catch(() => {
-        return caches.match("./index.html");
+      }
+
+      const responseToCache = response.clone();
+      caches.open(CACHE_NAME).then((cache) => {
+        cache.put(event.request, responseToCache);
+      });
+
+      return response;
+    }).catch(() => {
+      return caches.match(event.request).then((cached) => {
+        return cached || caches.match("./index.html");
       });
     })
   );
