@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js?v=15";
+import * as api from "./api.js?v=16";
 
 const DEFAULT_SETTINGS = {
   providers: [],
@@ -650,9 +650,11 @@ function initSettingsModal() {
 
 // --- account / admin pane ---
 
+const MIN_PASSWORD_LENGTH = 15;
 let accountPaneBound = false;
 let registrationToggleBound = false;
 let mfaPaneBound = false;
+let passwordChangeBound = false;
 let mfaBackupCodes = [];
 
 function initAccountPane() {
@@ -687,6 +689,58 @@ function setMfaActionStatus(message, kind = "") {
   if (!el) return;
   el.textContent = message || "";
   el.className = "status-message" + (kind ? " " + kind : "");
+}
+
+function setPasswordChangeStatus(message, kind = "") {
+  const el = document.getElementById("change-password-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.className = "status-message" + (kind ? " " + kind : "");
+}
+
+function bindPasswordChangeForm() {
+  const button = document.getElementById("change-password-btn");
+  if (!button || passwordChangeBound) return;
+  passwordChangeBound = true;
+  button.addEventListener("click", async () => {
+    const currentEl = document.getElementById("change-current-password");
+    const newEl = document.getElementById("change-new-password");
+    const confirmEl = document.getElementById("change-confirm-password");
+    const current = currentEl.value;
+    const newPassword = newEl.value;
+    const confirm = confirmEl.value;
+    setPasswordChangeStatus("");
+
+    if (!current || !newPassword || !confirm) {
+      setPasswordChangeStatus("Enter your current password, new password, and confirmation.", "error");
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setPasswordChangeStatus(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`, "error");
+      return;
+    }
+    if (newPassword !== confirm) {
+      setPasswordChangeStatus("New passwords don't match.", "error");
+      return;
+    }
+    if (newPassword === current) {
+      setPasswordChangeStatus("New password must be different from the current password.", "error");
+      return;
+    }
+
+    button.disabled = true;
+    try {
+      await api.changePassword(current, newPassword);
+      currentEl.value = "";
+      newEl.value = "";
+      confirmEl.value = "";
+      setPasswordChangeStatus("Password changed. Other sessions have been signed out.", "success");
+    } catch (e) {
+      setPasswordChangeStatus(e.message || "Could not change password.", "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 
 function showMfaBackupCodes(codes) {
@@ -934,8 +988,12 @@ async function renderAccountPane() {
           resetBtn.className = "btn-secondary btn-small";
           resetBtn.textContent = "Reset password";
           resetBtn.addEventListener("click", async () => {
-            const pw = prompt(`New password for @${u.username} (min 6 characters):`);
+            const pw = prompt(`New password for @${u.username} (min 15 characters):`);
             if (!pw) return;
+            if (pw.length < MIN_PASSWORD_LENGTH) {
+              if (statusEl) { statusEl.textContent = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`; statusEl.className = "status-message error"; }
+              return;
+            }
             try {
               await api.resetUserPassword(u.id, pw);
               if (statusEl) { statusEl.textContent = `Password reset for @${u.username}.`; statusEl.className = "status-message success"; }
@@ -977,8 +1035,8 @@ function bindAdminCreateForm() {
     const statusEl = document.getElementById("admin-status");
     const username = usernameEl.value.trim();
     const password = passwordEl.value;
-    if (!username || password.length < 6) {
-      if (statusEl) { statusEl.textContent = "Username and a password of at least 6 characters are required."; statusEl.className = "status-message error"; }
+    if (!username || password.length < MIN_PASSWORD_LENGTH) {
+      if (statusEl) { statusEl.textContent = `Username and a password of at least ${MIN_PASSWORD_LENGTH} characters are required.`; statusEl.className = "status-message error"; }
       return;
     }
     try {
@@ -994,8 +1052,9 @@ function bindAdminCreateForm() {
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindAdminCreateForm(); });
+  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindAdminCreateForm(); bindPasswordChangeForm(); });
 } else {
   initSettingsModal();
   bindAdminCreateForm();
+  bindPasswordChangeForm();
 }

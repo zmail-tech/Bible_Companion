@@ -18,8 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import db
 import mfa
-from auth import (clear_session, create_session, get_current_user,
-                  hash_password, require_admin, verify_password)
+import ratelimit
+from auth import (SESSION_COOKIE, clear_session, create_session, get_current_user,
+                  hash_password, hash_token, require_admin, verify_password)
 
 # Env var seeds the initial value only; afterwards the app_settings row (which
 # admins can toggle in Settings -> Account) is the source of truth.
@@ -51,6 +52,19 @@ async def healthz():
 MIN_PASSWORD_LENGTH = 15
 
 
+def validate_password_length(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+
+
+def rate_limit_exception(detail: str, retry_after: int) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=detail,
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
 def require_mfa_config() -> None:
     if not mfa.mfa_available():
         raise HTTPException(503, mfa.UNCONFIGURED_DETAIL)
@@ -76,9 +90,14 @@ class RegisterBody(BaseModel):
 
 
 @app.post("/api/auth/register")
-async def register(body: RegisterBody, response: Response):
-    if len(body.password) < MIN_PASSWORD_LENGTH:
-        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+async def register(request: Request, body: RegisterBody, response: Response):
+    ip = ratelimit.get_client_ip(request)
+    retry_after = ratelimit.register_by_ip.retry_after(ip)
+    if retry_after is not None:
+        raise rate_limit_exception(ratelimit.REGISTER_RATE_LIMIT_DETAIL, retry_after)
+    # Count every request that reaches the endpoint, including rejected ones.
+    ratelimit.register_by_ip.record(ip)
+    validate_password_length(body.password)
     async with db.pool().acquire() as conn:
         user_count = await conn.fetchval("SELECT count(*) FROM users")
         if user_count > 0:
@@ -139,13 +158,20 @@ class LoginBody(BaseModel):
 
 
 @app.post("/api/auth/login")
-async def login(body: LoginBody, response: Response):
+async def login(request: Request, body: LoginBody, response: Response):
+    username = body.username.strip().lower()
+    ip = ratelimit.get_client_ip(request)
+    retry_after = ratelimit.login_retry_after(username, ip)
+    if retry_after is not None:
+        raise rate_limit_exception(ratelimit.LOGIN_RATE_LIMIT_DETAIL, retry_after)
     async with db.pool().acquire() as conn:
         row = await conn.fetchrow(
             "SELECT id, password_hash, totp_enabled FROM users WHERE username = $1",
-            body.username.strip().lower(),
+            username,
         )
     if not row or not verify_password(body.password, row["password_hash"]):
+        # Only a failed password check counts; successful/MFA logins do not.
+        ratelimit.record_login_failure(username, ip)
         raise HTTPException(401, "Invalid username or password")
     if row["totp_enabled"]:
         require_mfa_config()
@@ -160,6 +186,38 @@ async def login(body: LoginBody, response: Response):
         # A password-only login for an enrolled user must not create a session.
         return {"mfa_required": True, "challenge": token}
     await create_session(response, row["id"])
+    return {"ok": True}
+
+
+class PasswordChangeBody(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+
+
+@app.put("/api/auth/password")
+async def change_password(request: Request, body: PasswordChangeBody,
+                          user: dict = Depends(get_current_user)):
+    validate_password_length(body.new_password)
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise HTTPException(401, "Not signed in")
+    token_hash = hash_token(token)
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE", user["id"]
+            )
+            if row is None or not verify_password(body.current_password, row["password_hash"]):
+                raise HTTPException(401, "Current password is incorrect")
+            await conn.execute(
+                "UPDATE users SET password_hash = $1 WHERE id = $2",
+                hash_password(body.new_password), user["id"],
+            )
+            # Keep the session that made this request; revoke every other one.
+            await conn.execute(
+                "DELETE FROM sessions WHERE user_id = $1 AND token_hash != $2",
+                user["id"], token_hash,
+            )
     return {"ok": True}
 
 
@@ -379,7 +437,7 @@ async def me(user: dict = Depends(get_current_user)):
 
 class CreateUserBody(BaseModel):
     username: str
-    password: str = Field(min_length=6)
+    password: str = Field(max_length=256)
     display_name: str = ""
 
 
@@ -394,6 +452,7 @@ async def list_users(_: dict = Depends(require_admin)):
 
 @app.post("/api/admin/users")
 async def create_user(body: CreateUserBody, _: dict = Depends(require_admin)):
+    validate_password_length(body.password)
     username = body.username.strip().lower()
     if not re.fullmatch(r"[a-z0-9_.-]{2,64}", username):
         raise HTTPException(400, "Username may contain letters, numbers, . _ -")
@@ -411,12 +470,13 @@ async def create_user(body: CreateUserBody, _: dict = Depends(require_admin)):
 
 
 class ResetPasswordBody(BaseModel):
-    password: str = Field(min_length=6)
+    password: str = Field(max_length=256)
 
 
 @app.post("/api/admin/users/{user_id}/password")
 async def reset_password(user_id: int, body: ResetPasswordBody,
                          admin: dict = Depends(require_admin)):
+    validate_password_length(body.password)
     async with db.pool().acquire() as conn:
         result = await conn.execute(
             "UPDATE users SET password_hash = $1 WHERE id = $2",

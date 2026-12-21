@@ -44,7 +44,7 @@ def verify_password(password: str, stored: str) -> bool:
 
 # --- sessions ---
 
-def _hash_token(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -54,7 +54,7 @@ async def create_session(response: Response, user_id: int) -> str:
     async with pool().acquire() as conn:
         await conn.execute(
             "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
-            _hash_token(token), user_id, expires,
+            hash_token(token), user_id, expires,
         )
         # opportunistic cleanup of expired sessions
         await conn.execute("DELETE FROM sessions WHERE expires_at < now()")
@@ -70,7 +70,7 @@ async def clear_session(request: Request, response: Response) -> None:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         async with pool().acquire() as conn:
-            await conn.execute("DELETE FROM sessions WHERE token_hash = $1", _hash_token(token))
+            await conn.execute("DELETE FROM sessions WHERE token_hash = $1", hash_token(token))
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 
@@ -85,7 +85,7 @@ async def get_current_user(request: Request) -> dict:
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1 AND s.expires_at > now()
             """,
-            _hash_token(token),
+            hash_token(token),
         )
     if not row:
         raise HTTPException(status_code=401, detail="Session expired")

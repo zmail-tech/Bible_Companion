@@ -21,7 +21,7 @@ async function request(path, options = {}) {
     opts.body = JSON.stringify(options.body);
   }
   const res = await fetch(API_BASE + path, opts);
-  if (res.status === 401) {
+  if (res.status === 401 && !options.preserveAuthError) {
     currentUser = null;
     showLoginOverlay();
     throw Object.assign(new Error("Not signed in"), { status: 401 });
@@ -93,6 +93,14 @@ export async function register(username, password, displayName) {
   });
   currentUser = await request("/auth/me");
   return currentUser;
+}
+
+export async function changePassword(currentPassword, newPassword) {
+  return request("/auth/password", {
+    method: "PUT",
+    preserveAuthError: true,
+    body: { current_password: currentPassword, new_password: newPassword }
+  });
 }
 
 export async function logout() {
