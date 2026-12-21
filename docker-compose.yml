@@ -23,6 +23,8 @@ services:
     environment:
       DATABASE_URL: postgresql://bible:${POSTGRES_PASSWORD:-bible}@db:5432/bible
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-1}
+      # Fernet key for TOTP secrets at rest; rotating it invalidates enrolled secrets.
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
     depends_on:
       db:
         condition: service_healthy

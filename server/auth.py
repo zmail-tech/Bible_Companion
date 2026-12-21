@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, Request, Response
 
 from db import pool
+from mfa import mfa_available
 
 SESSION_COOKIE = "bc_session"
 SESSION_TTL = timedelta(days=30)
@@ -80,7 +81,7 @@ async def get_current_user(request: Request) -> dict:
     async with pool().acquire() as conn:
         row = await conn.fetchrow(
             """
-            SELECT u.id, u.username, u.display_name, u.is_admin
+            SELECT u.id, u.username, u.display_name, u.is_admin, u.totp_enabled
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1 AND s.expires_at > now()
             """,
@@ -89,7 +90,8 @@ async def get_current_user(request: Request) -> dict:
     if not row:
         raise HTTPException(status_code=401, detail="Session expired")
     return {"id": row["id"], "username": row["username"],
-            "display_name": row["display_name"], "is_admin": row["is_admin"]}
+            "display_name": row["display_name"], "is_admin": row["is_admin"],
+            "mfa_available": mfa_available(), "mfa_enabled": bool(row["totp_enabled"])}
 
 
 async def require_admin(user: dict = Depends(get_current_user)) -> dict:

@@ -652,6 +652,8 @@ function initSettingsModal() {
 
 let accountPaneBound = false;
 let registrationToggleBound = false;
+let mfaPaneBound = false;
+let mfaBackupCodes = [];
 
 function initAccountPane() {
   const pane = document.querySelector('[data-settings-pane="account"]');
@@ -661,7 +663,9 @@ function initAccountPane() {
   const user = api.getUser();
   if (!user) return;
   if (navItem) navItem.style.display = "";
-  if (!user.is_admin && navItem) navItem.style.display = "none";
+
+  const adminControls = document.getElementById("admin-account-controls");
+  if (adminControls) adminControls.classList.toggle("hidden", !user.is_admin);
 
   const whoEl = document.getElementById("account-who");
   if (whoEl) {
@@ -676,6 +680,137 @@ function initAccountPane() {
       location.reload();
     });
   }
+}
+
+function setMfaActionStatus(message, kind = "") {
+  const el = document.getElementById("mfa-action-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.className = "status-message" + (kind ? " " + kind : "");
+}
+
+function showMfaBackupCodes(codes) {
+  mfaBackupCodes = Array.isArray(codes) ? codes : [];
+  const container = document.getElementById("mfa-backup-codes");
+  const list = document.getElementById("mfa-backup-code-list");
+  if (!container || !list) return;
+  list.innerHTML = "";
+  for (const code of mfaBackupCodes) {
+    const item = document.createElement("li");
+    item.textContent = code;
+    list.appendChild(item);
+  }
+  container.classList.remove("hidden");
+}
+
+function bindMfaPane() {
+  if (mfaPaneBound) return;
+  const enableBtn = document.getElementById("mfa-enable-btn");
+  const verifyBtn = document.getElementById("mfa-verify-btn");
+  const disableBtn = document.getElementById("mfa-disable-btn");
+  const regenerateBtn = document.getElementById("mfa-regenerate-btn");
+  const copyBtn = document.getElementById("mfa-copy-backup-btn");
+  if (!enableBtn) return;
+  mfaPaneBound = true;
+
+  enableBtn.addEventListener("click", async () => {
+    try {
+      const enrollment = await api.mfaEnroll();
+      const enrollmentEl = document.getElementById("mfa-enrollment");
+      enrollmentEl.classList.remove("hidden");
+      document.getElementById("mfa-qr").innerHTML = enrollment.qr_svg;
+      document.getElementById("mfa-secret").textContent = enrollment.secret;
+      document.getElementById("mfa-verify-code").value = "";
+      document.getElementById("mfa-backup-codes").classList.add("hidden");
+      setMfaActionStatus("Scan the QR code or enter the manual secret in your authenticator app.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not start enrollment.", "error");
+    }
+  });
+
+  verifyBtn.addEventListener("click", async () => {
+    const input = document.getElementById("mfa-verify-code");
+    const code = input.value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setMfaActionStatus("Enter a 6-digit verification code.", "error");
+      return;
+    }
+    try {
+      const result = await api.mfaVerify(code);
+      const user = api.getUser();
+      if (user) user.mfa_enabled = true;
+      showMfaBackupCodes(result.backup_codes);
+      renderMfaPane(user);
+      setMfaActionStatus("Two-factor authentication enabled. Save the backup codes shown once.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not verify the code.", "error");
+    }
+  });
+
+  disableBtn.addEventListener("click", async () => {
+    const password = document.getElementById("mfa-password").value;
+    if (!password) {
+      setMfaActionStatus("Enter your password to confirm disabling two-factor authentication.", "error");
+      return;
+    }
+    try {
+      await api.mfaDisable(password);
+      const user = api.getUser();
+      if (user) user.mfa_enabled = false;
+      document.getElementById("mfa-enrollment").classList.add("hidden");
+      document.getElementById("mfa-backup-codes").classList.add("hidden");
+      document.getElementById("mfa-password").value = "";
+      renderMfaPane(user);
+      setMfaActionStatus("Two-factor authentication disabled. Password-only login is active again.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not disable two-factor authentication.", "error");
+    }
+  });
+
+  regenerateBtn.addEventListener("click", async () => {
+    const password = document.getElementById("mfa-password").value;
+    if (!password) {
+      setMfaActionStatus("Enter your password to confirm regenerating backup codes.", "error");
+      return;
+    }
+    try {
+      const result = await api.mfaRegenerateCodes(password);
+      showMfaBackupCodes(result.backup_codes);
+      setMfaActionStatus("New backup codes generated. Save these shown-once codes now.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not regenerate backup codes.", "error");
+    }
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (!mfaBackupCodes.length) return;
+    if (!navigator.clipboard) {
+      setMfaActionStatus("Clipboard access is unavailable; select and copy the codes manually.", "error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(mfaBackupCodes.join("\n"));
+      showToast("Backup codes copied");
+    } catch {
+      setMfaActionStatus("Could not copy automatically; select and copy the codes manually.", "error");
+    }
+  });
+}
+
+function renderMfaPane(user) {
+  const statusEl = document.getElementById("mfa-status");
+  if (!statusEl || !user) return;
+  bindMfaPane();
+  const enabled = !!user.mfa_enabled;
+  statusEl.textContent = !user.mfa_available
+    ? "Not enabled. Two-factor authentication is not configured on this server."
+    : enabled
+      ? "Enabled. Your next login will require a verification or backup code."
+      : "Not enabled. Two-factor authentication is optional; enable it to add another layer of protection.";
+  document.getElementById("mfa-enable-btn").classList.toggle("hidden", enabled);
+  document.getElementById("mfa-disable-btn").classList.toggle("hidden", !enabled);
+  document.getElementById("mfa-regenerate-btn").classList.toggle("hidden", !enabled);
+  document.getElementById("mfa-password-group").classList.toggle("hidden", !enabled);
 }
 
 async function renderRegistrationToggle() {
@@ -719,7 +854,10 @@ async function renderAccountPane() {
   const listEl = document.getElementById("admin-user-list");
   const statusEl = document.getElementById("admin-status");
   const user = api.getUser();
-  if (!user || !user.is_admin) return;
+  if (!user) return;
+
+  renderMfaPane(user);
+  if (!user.is_admin) return;
 
   renderRegistrationToggle();
 
@@ -772,6 +910,24 @@ async function renderAccountPane() {
         const label = document.createElement("span");
         label.textContent = `${u.display_name || u.username} (@${u.username})${u.is_admin ? " — admin" : ""}`;
         row.appendChild(label);
+        if (u.totp_enabled) {
+          const mfaBtn = document.createElement("button");
+          mfaBtn.type = "button";
+          mfaBtn.className = "btn-secondary btn-small";
+          mfaBtn.textContent = "Disable MFA";
+          mfaBtn.addEventListener("click", async () => {
+            if (!confirm(`Disable two-factor authentication for @${u.username}?`)) return;
+            try {
+              await api.setUserMfaEnabled(u.id, false);
+              if (u.id === user.id) user.mfa_enabled = false;
+              if (statusEl) { statusEl.textContent = `Two-factor authentication disabled for @${u.username}.`; statusEl.className = "status-message success"; }
+              renderAccountPane();
+            } catch (e) {
+              if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
+            }
+          });
+          row.appendChild(mfaBtn);
+        }
         if (u.id !== user.id) {
           const resetBtn = document.createElement("button");
           resetBtn.type = "button";
