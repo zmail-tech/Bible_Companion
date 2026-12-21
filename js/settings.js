@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js?v=16";
+import * as api from "./api.js?v=17";
 
 const DEFAULT_SETTINGS = {
   providers: [],
@@ -389,6 +389,9 @@ function initSettingsModal() {
     if (paneName === "account") {
       renderAccountPane();
     }
+    if (paneName === "users") {
+      renderUsersPane();
+    }
   }
 
   function populateProviderList() {
@@ -648,11 +651,12 @@ function initSettingsModal() {
   initAccountPane();
 }
 
-// --- account / admin pane ---
+// --- account and users panes ---
 
 const MIN_PASSWORD_LENGTH = 15;
 let accountPaneBound = false;
 let registrationToggleBound = false;
+let adminCreateFormBound = false;
 let mfaPaneBound = false;
 let passwordChangeBound = false;
 let mfaBackupCodes = [];
@@ -666,8 +670,8 @@ function initAccountPane() {
   if (!user) return;
   if (navItem) navItem.style.display = "";
 
-  const adminControls = document.getElementById("admin-account-controls");
-  if (adminControls) adminControls.classList.toggle("hidden", !user.is_admin);
+  const usersNavItem = document.querySelector('[data-settings-pane="users"].settings-nav-item');
+  if (usersNavItem) usersNavItem.style.display = user.is_admin ? "" : "none";
 
   const whoEl = document.getElementById("account-who");
   if (whoEl) {
@@ -905,15 +909,20 @@ async function renderRegistrationToggle() {
 }
 
 async function renderAccountPane() {
-  const listEl = document.getElementById("admin-user-list");
-  const statusEl = document.getElementById("admin-status");
   const user = api.getUser();
   if (!user) return;
 
   renderMfaPane(user);
-  if (!user.is_admin) return;
+}
+
+async function renderUsersPane() {
+  const listEl = document.getElementById("admin-user-list");
+  const statusEl = document.getElementById("admin-status");
+  const user = api.getUser();
+  if (!user || !user.is_admin) return;
 
   renderRegistrationToggle();
+  bindAdminCreateForm();
 
   if (listEl) {
     listEl.innerHTML = "";
@@ -975,7 +984,7 @@ async function renderAccountPane() {
               await api.setUserMfaEnabled(u.id, false);
               if (u.id === user.id) user.mfa_enabled = false;
               if (statusEl) { statusEl.textContent = `Two-factor authentication disabled for @${u.username}.`; statusEl.className = "status-message success"; }
-              renderAccountPane();
+              renderUsersPane();
             } catch (e) {
               if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
             }
@@ -1011,7 +1020,7 @@ async function renderAccountPane() {
             if (!confirm(`Delete @${u.username} and all their data?`)) return;
             try {
               await api.deleteUser(u.id);
-              renderAccountPane();
+              renderUsersPane();
             } catch (e) {
               if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
             }
@@ -1028,7 +1037,8 @@ async function renderAccountPane() {
 
 function bindAdminCreateForm() {
   const createBtn = document.getElementById("admin-create-btn");
-  if (!createBtn) return;
+  if (!createBtn || adminCreateFormBound) return;
+  adminCreateFormBound = true;
   createBtn.addEventListener("click", async () => {
     const usernameEl = document.getElementById("admin-new-username");
     const passwordEl = document.getElementById("admin-new-password");
@@ -1044,7 +1054,7 @@ function bindAdminCreateForm() {
       usernameEl.value = "";
       passwordEl.value = "";
       if (statusEl) { statusEl.textContent = `User @${username.toLowerCase()} created.`; statusEl.className = "status-message success"; }
-      renderAccountPane();
+      renderUsersPane();
     } catch (e) {
       if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
     }
@@ -1052,9 +1062,8 @@ function bindAdminCreateForm() {
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindAdminCreateForm(); bindPasswordChangeForm(); });
+  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindPasswordChangeForm(); });
 } else {
   initSettingsModal();
-  bindAdminCreateForm();
   bindPasswordChangeForm();
 }

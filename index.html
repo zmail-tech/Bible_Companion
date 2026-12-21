@@ -6,7 +6,7 @@
   <meta name="description" content="Bible Companion - A lightweight Bible reader with AI commentary">
   <meta name="theme-color" content="#1a1a2e">
   <title>Bible Companion</title>
-  <link rel="stylesheet" href="css/app.css?v=16">
+  <link rel="stylesheet" href="css/app.css?v=17">
   <link rel="manifest" href="manifest.json?t=2">
 </head>
 <body>
@@ -308,6 +308,7 @@
             <button type="button" class="settings-nav-item" data-settings-pane="providers">Providers</button>
             <button type="button" class="settings-nav-item" data-settings-pane="models">Models</button>
             <button type="button" class="settings-nav-item" data-settings-pane="account">Account</button>
+            <button type="button" class="settings-nav-item" data-settings-pane="users">Users</button>
           </nav>
 
           <div class="settings-panes">
@@ -475,7 +476,9 @@
               </div>
               <div id="change-password-status" class="status-message"></div>
 
-              <div id="admin-account-controls" class="hidden">
+            </section>
+
+            <section data-settings-pane="users" class="settings-pane" id="admin-account-controls">
               <div class="settings-section-header" id="admin-registration-header">
                 <span>Registration (admin)</span>
               </div>
@@ -502,7 +505,6 @@
                 <button type="button" id="admin-create-btn" class="btn-secondary">Create user</button>
               </div>
               <div id="admin-status" class="status-message"></div>
-              </div>
             </section>
           </div>
         </div>
@@ -602,8 +604,8 @@
     </div>
   </div>
 
-  <script type="module" src="js/settings.js?v=16"></script>
-  <script type="module" src="js/bible.js?v=16"></script>
-  <script type="module" src="js/app.js?v=16"></script>
+  <script type="module" src="js/settings.js?v=17"></script>
+  <script type="module" src="js/bible.js?v=17"></script>
+  <script type="module" src="js/app.js?v=17"></script>
 </body>
 </html>
