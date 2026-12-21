@@ -244,7 +244,12 @@ function thinkingMemoryKey(requestBody) {
 
 function clampThinkingEffort(requested, supported) {
   if (supported.includes(requested)) return requested;
-  if (requested === "none") return supported.includes("none") ? "none" : null;
+  if (requested === "none") {
+    const graded = supported
+      .filter(level => level !== "none")
+      .sort((a, b) => THINKING_EFFORT_LADDER.indexOf(a) - THINKING_EFFORT_LADDER.indexOf(b));
+    return graded.length ? graded[0] : null;
+  }
 
   const requestedIndex = THINKING_EFFORT_LADDER.indexOf(requested);
   const weaker = supported
@@ -276,6 +281,10 @@ function parseSupportedEfforts(errorText) {
   const textMatch = errorText.match(/supported[_ ]levels?\s*:\s*([^\n\r;]+)/i);
   if (textMatch) {
     for (const match of textMatch[1].matchAll(ladderPattern)) supported.add(match[1].toLowerCase());
+  }
+  const expectedMatch = errorText.match(/expected one of\s*:\s*([^\n\r;]+)/i);
+  if (expectedMatch) {
+    for (const match of expectedMatch[1].matchAll(ladderPattern)) supported.add(match[1].toLowerCase());
   }
   return [...supported].sort((a, b) => THINKING_EFFORT_LADDER.indexOf(a) - THINKING_EFFORT_LADDER.indexOf(b));
 }
