@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=17";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, buildAggregatedModelList, getSettings, loadModelLists } from "./settings.js?v=17";
-import * as api from "./api.js?v=17";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=18";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, loadModelLists } from "./settings.js?v=18";
+import * as api from "./api.js?v=18";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -432,6 +432,11 @@ function updateProviderStatus() {
   const model = getCommentaryModel();
   const el = document.getElementById("provider-status");
   const select = document.getElementById("header-model-select");
+  const thinkingSelect = document.getElementById("header-thinking-select");
+  const settingsThinkingSelect = document.getElementById("thinking-effort-select");
+  const currentThinkingEffort = getThinkingEffort();
+  if (thinkingSelect) thinkingSelect.value = currentThinkingEffort;
+  if (settingsThinkingSelect) settingsThinkingSelect.value = currentThinkingEffort;
   if (!el) return;
 
   if (!model) {
@@ -601,9 +606,10 @@ function initSidebarTabs() {
 
 function initModelSwitcher() {
   const select = document.getElementById("header-model-select");
-  if (!select) return;
+  const thinkingSelect = document.getElementById("header-thinking-select");
 
   function populate() {
+    if (!select) return;
     const models = buildAggregatedModelList();
     select.innerHTML = "";
     if (models.length === 0) {
@@ -625,12 +631,23 @@ function initModelSwitcher() {
   populate();
   window.refreshHeaderModelSelect = populate;
 
-  select.addEventListener("change", () => {
-    if (select.value) {
-      setCommentaryModel(select.value);
+  if (select) {
+    select.addEventListener("change", () => {
+      if (select.value) {
+        setCommentaryModel(select.value);
+        updateProviderStatus();
+      }
+    });
+  }
+
+  if (thinkingSelect) {
+    thinkingSelect.value = getThinkingEffort();
+    thinkingSelect.addEventListener("change", () => {
+      // Quick header changes are session-only; Settings persists the default.
+      setThinkingEffort(thinkingSelect.value, false);
       updateProviderStatus();
-    }
-  });
+    });
+  }
 }
 
 function formatVerseReference(book, chapter, verse) {
@@ -2195,7 +2212,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=17")
+    navigator.serviceWorker.register("sw.js?v=18")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })

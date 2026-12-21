@@ -6,7 +6,7 @@
   <meta name="description" content="Bible Companion - A lightweight Bible reader with AI commentary">
   <meta name="theme-color" content="#1a1a2e">
   <title>Bible Companion</title>
-  <link rel="stylesheet" href="css/app.css?v=17">
+  <link rel="stylesheet" href="css/app.css?v=18">
   <link rel="manifest" href="manifest.json?t=2">
 </head>
 <body>
@@ -17,6 +17,15 @@
         <div class="model-switcher">
           <span id="provider-status" class="provider-status"></span>
           <select id="header-model-select" title="Select model"></select>
+          <select id="header-thinking-select" title="Thinking effort">
+            <option value="none">Thinking: Off</option>
+            <option value="minimal">Thinking: Minimal</option>
+            <option value="low">Thinking: Low</option>
+            <option value="medium" selected>Thinking: Medium</option>
+            <option value="high">Thinking: High</option>
+            <option value="xhigh">Thinking: XHigh</option>
+            <option value="max">Thinking: Max</option>
+          </select>
         </div>
         <button id="settings-btn" class="icon-btn" aria-label="Settings" title="Settings">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -406,6 +415,20 @@
                 <small class="form-hint">Required. Used for commentary, review quizzes, prayer formatting, and note enhancement.</small>
               </div>
 
+              <div class="form-group">
+                <label for="thinking-effort-select">Thinking effort</label>
+                <select id="thinking-effort-select">
+                  <option value="none">Off</option>
+                  <option value="minimal">Minimal</option>
+                  <option value="low">Low</option>
+                  <option value="medium" selected>Medium</option>
+                  <option value="high">High</option>
+                  <option value="xhigh">XHigh</option>
+                  <option value="max">Max</option>
+                </select>
+                <small class="form-hint">Controls reasoning depth for models that support it (llama.cpp / OpenAI-compatible servers). Ignored by models that don't.</small>
+              </div>
+
               <div class="model-refresh-row">
                 <button type="button" id="refresh-all-models-btn" class="btn-secondary" title="Fetch models from all providers">
                   Refresh All Models
@@ -604,8 +627,8 @@
     </div>
   </div>
 
-  <script type="module" src="js/settings.js?v=17"></script>
-  <script type="module" src="js/bible.js?v=17"></script>
-  <script type="module" src="js/app.js?v=17"></script>
+  <script type="module" src="js/settings.js?v=18"></script>
+  <script type="module" src="js/bible.js?v=18"></script>
+  <script type="module" src="js/app.js?v=18"></script>
 </body>
 </html>

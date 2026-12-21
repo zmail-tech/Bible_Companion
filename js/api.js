@@ -223,24 +223,103 @@ export async function migrateLegacy(data) {
 
 // --- AI proxy (keys stay server-side; the browser never sends them) ---
 
-export function aiChat(requestBody, options = {}) {
-  return fetch(API_BASE + "/ai/chat", {
+// Custom endpoints use only the top-level reasoning_effort field. Keep the
+// session's accepted-level memory separate from the persisted global setting.
+const THINKING_EFFORT_LADDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const reasoningEffortMemory = new Map();
+const REASONING_REJECTION = /reasoning_effort|reasoning|thinking_config|enable_thinking|invalid_reasoning_effort/i;
+
+function normalizeThinkingEffort(value) {
+  return THINKING_EFFORT_LADDER.includes(value) ? value : "medium";
+}
+
+function thinkingEffortForRequest(requestBody) {
+  const configured = window.settings && window.settings.thinkingEffort;
+  return normalizeThinkingEffort(configured);
+}
+
+function thinkingMemoryKey(requestBody) {
+  return `${requestBody.providerId || ""}::${requestBody.model || ""}`;
+}
+
+function clampThinkingEffort(requested, supported) {
+  if (supported.includes(requested)) return requested;
+  if (requested === "none") return supported.includes("none") ? "none" : null;
+
+  const requestedIndex = THINKING_EFFORT_LADDER.indexOf(requested);
+  const weaker = supported
+    .filter(level => level !== "none" && THINKING_EFFORT_LADDER.indexOf(level) < requestedIndex)
+    .sort((a, b) => THINKING_EFFORT_LADDER.indexOf(a) - THINKING_EFFORT_LADDER.indexOf(b));
+  // Omit when no weaker level exists: never escalate or disable an enabled request.
+  return weaker.length ? weaker[weaker.length - 1] : null;
+}
+
+function withThinkingEffort(requestBody, effort) {
+  const body = { ...requestBody };
+  // Do not leak template/extra-body thinking mechanisms on custom routes.
+  delete body.chat_template_kwargs;
+  delete body.extra_body;
+  delete body.enable_thinking;
+  delete body.thinking_config;
+  if (effort === null) delete body.reasoning_effort;
+  else body.reasoning_effort = effort;
+  return body;
+}
+
+function parseSupportedEfforts(errorText) {
+  const supported = new Set();
+  const ladderPattern = /\b(none|minimal|low|medium|high|xhigh|max)\b/gi;
+  const arrayMatch = errorText.match(/(?:supported|accepted)(?:[_ ]levels?)?["']?\s*:\s*\[([^\]]*)\]/i);
+  if (arrayMatch) {
+    for (const match of arrayMatch[1].matchAll(ladderPattern)) supported.add(match[1].toLowerCase());
+  }
+  const textMatch = errorText.match(/supported[_ ]levels?\s*:\s*([^\n\r;]+)/i);
+  if (textMatch) {
+    for (const match of textMatch[1].matchAll(ladderPattern)) supported.add(match[1].toLowerCase());
+  }
+  return [...supported].sort((a, b) => THINKING_EFFORT_LADDER.indexOf(a) - THINKING_EFFORT_LADDER.indexOf(b));
+}
+
+async function sendAiRequest(requestBody, options, headers) {
+  const key = thinkingMemoryKey(requestBody);
+  const requested = thinkingEffortForRequest(requestBody);
+  const supported = reasoningEffortMemory.get(key);
+  const effort = supported ? clampThinkingEffort(requested, supported) : requested;
+  const init = body => ({
     method: "POST",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify(requestBody),
+    headers,
+    body: JSON.stringify(body),
     signal: options.signal
+  });
+
+  const response = await fetch(API_BASE + "/ai/chat", init(withThinkingEffort(requestBody, effort)));
+  if (response.status !== 400) return response;
+
+  let errorText;
+  try {
+    // Clone so a non-retryable 400 remains readable by the caller.
+    errorText = await response.clone().text();
+  } catch {
+    return response;
+  }
+  if (!REASONING_REJECTION.test(errorText) || effort === null) return response;
+
+  const accepted = parseSupportedEfforts(errorText);
+  if (accepted.length) reasoningEffortMemory.set(key, accepted);
+  const retryEffort = accepted.length ? clampThinkingEffort(requested, accepted) : null;
+  return fetch(API_BASE + "/ai/chat", init(withThinkingEffort(requestBody, retryEffort)));
+}
+
+export function aiChat(requestBody, options = {}) {
+  return sendAiRequest(requestBody, options, {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream"
   });
 }
 
 export function aiChatJson(requestBody, options = {}) {
-  return fetch(API_BASE + "/ai/chat", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestBody),
-    signal: options.signal
-  });
+  return sendAiRequest(requestBody, options, { "Content-Type": "application/json" });
 }
 
 export async function refreshModels() {
