@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js?v=17";
+import * as api from "./api.js?v=19";
 
 const DEFAULT_SETTINGS = {
   providers: [],
@@ -11,8 +11,15 @@ const DEFAULT_SETTINGS = {
   emailGreeting: "",
   emailSubject: "Prayer List",
   commentaryModel: null,
-  commentaryVerbosity: "normal"
+  commentaryVerbosity: "normal",
+  thinkingEffort: "medium"
 };
+
+const THINKING_EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+function normalizeThinkingEffort(value) {
+  return THINKING_EFFORT_LEVELS.includes(value) ? value : "medium";
+}
 
 let settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 
@@ -98,6 +105,7 @@ window.loadSettings = function(s) {
     s = migrateModelsToSettings(s);
   }
   settings = s ? normalizeProviderEndpoints(s) : JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  settings.thinkingEffort = normalizeThinkingEffort(settings.thinkingEffort);
   window.settings = settings;
 };
 
@@ -170,7 +178,18 @@ export function setCommentaryVerbosity(value) {
   persistSettings();
 }
 
+export function getThinkingEffort() {
+  return normalizeThinkingEffort(settings.thinkingEffort);
+}
+
+export function setThinkingEffort(value, persist = true) {
+  settings.thinkingEffort = normalizeThinkingEffort(value);
+  // The header is a session-only control; the Settings pane persists by default.
+  if (persist) persistSettings();
+}
+
 function persistSettings() {
+  window.settings = settings;
   api.saveSettings(settings);
 }
 
@@ -330,6 +349,8 @@ function setActiveProvider(id) {
 function populateModelDropdowns() {
   const aggregated = buildAggregatedModelList();
   const commentarySelect = document.getElementById("commentary-model-select");
+  const thinkingEffortSelect = document.getElementById("thinking-effort-select");
+  if (thinkingEffortSelect) thinkingEffortSelect.value = getThinkingEffort();
   if (!commentarySelect) return;
 
   commentarySelect.innerHTML = '<option value="">-- Select a model --</option>';
@@ -365,6 +386,7 @@ function initSettingsModal() {
   const contextNameEl = document.getElementById("settings-context-name");
   const contextEndpointEl = document.getElementById("settings-context-endpoint");
   const commentarySelect = document.getElementById("commentary-model-select");
+  const thinkingEffortSelect = document.getElementById("thinking-effort-select");
   const refreshAllBtn = document.getElementById("refresh-all-models-btn");
 
   function renderSettingsSidebar() {
@@ -500,6 +522,13 @@ function initSettingsModal() {
     if (window.updateProviderStatus) window.updateProviderStatus();
   });
 
+  if (thinkingEffortSelect) {
+    thinkingEffortSelect.addEventListener("change", () => {
+      setThinkingEffort(thinkingEffortSelect.value);
+      if (window.updateProviderStatus) window.updateProviderStatus();
+    });
+  }
+
   refreshAllBtn.addEventListener("click", async () => {
     setStatus("Fetching models from all providers...", "");
     refreshAllBtn.disabled = true;
@@ -555,6 +584,7 @@ function initSettingsModal() {
     if (emailGreetingInput) emailGreetingInput.value = getEmailGreeting();
     if (emailSubjectInput) emailSubjectInput.value = getEmailSubject();
     populateModelDropdowns();
+    if (window.updateProviderStatus) window.updateProviderStatus();
     setStatus("Settings reset to defaults.", "success");
   });
 

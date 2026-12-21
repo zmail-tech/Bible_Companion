@@ -175,7 +175,8 @@ header#app-header {
   gap: 0.4rem;
 }
 
-#header-model-select {
+#header-model-select,
+#header-thinking-select {
   background: var(--navy);
   color: var(--gold-light);
   border: 1px solid var(--gold);
@@ -187,7 +188,8 @@ header#app-header {
   cursor: pointer;
 }
 
-#header-model-select option {
+#header-model-select option,
+#header-thinking-select option {
   color: var(--text-primary);
   background: var(--parchment);
   padding: 0.3rem 0.4rem;
@@ -196,9 +198,16 @@ header#app-header {
   text-overflow: ellipsis;
 }
 
-#header-model-select option:disabled {
+#header-model-select option:disabled,
+#header-thinking-select option:disabled {
   color: var(--text-muted);
   font-style: italic;
+}
+
+#header-thinking-select {
+  max-width: 160px;
+  padding: 0.2rem 0.3rem;
+  font-size: 0.7rem;
 }
 
 .provider-status-dot.unset {
@@ -206,7 +215,8 @@ header#app-header {
 }
 
 /* Modern theme: model switcher */
-[data-theme="modern"] #header-model-select {
+[data-theme="modern"] #header-model-select,
+[data-theme="modern"] #header-thinking-select {
   border: 1px solid var(--border-light);
   border-radius: 6px;
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
