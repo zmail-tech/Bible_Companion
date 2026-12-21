@@ -345,7 +345,8 @@ export function initLoginOverlay(onSuccess) {
     mfaCodeInput.inputMode = backupMode ? "none" : "numeric";
     mfaCodeInput.autocomplete = backupMode ? "off" : "one-time-code";
     mfaCodeInput.maxLength = backupMode ? 9 : 6;
-    mfaCodeInput.pattern = backupMode ? "" : "[0-9]*";
+    if (backupMode) mfaCodeInput.removeAttribute("pattern");
+    else mfaCodeInput.setAttribute("pattern", "[0-9]*");
     mfaCodeInput.placeholder = backupMode ? "abcd-1234" : "123456";
     if (mfaLabel) mfaLabel.textContent = backupMode ? "Backup code" : "Verification code";
     if (mfaHint) {
