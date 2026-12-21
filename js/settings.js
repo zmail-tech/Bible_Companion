@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js";
+import * as api from "./api.js?v=17";
 
 const DEFAULT_SETTINGS = {
   providers: [],
@@ -389,6 +389,9 @@ function initSettingsModal() {
     if (paneName === "account") {
       renderAccountPane();
     }
+    if (paneName === "users") {
+      renderUsersPane();
+    }
   }
 
   function populateProviderList() {
@@ -648,10 +651,15 @@ function initSettingsModal() {
   initAccountPane();
 }
 
-// --- account / admin pane ---
+// --- account and users panes ---
 
+const MIN_PASSWORD_LENGTH = 15;
 let accountPaneBound = false;
 let registrationToggleBound = false;
+let adminCreateFormBound = false;
+let mfaPaneBound = false;
+let passwordChangeBound = false;
+let mfaBackupCodes = [];
 
 function initAccountPane() {
   const pane = document.querySelector('[data-settings-pane="account"]');
@@ -661,7 +669,9 @@ function initAccountPane() {
   const user = api.getUser();
   if (!user) return;
   if (navItem) navItem.style.display = "";
-  if (!user.is_admin && navItem) navItem.style.display = "none";
+
+  const usersNavItem = document.querySelector('[data-settings-pane="users"].settings-nav-item');
+  if (usersNavItem) usersNavItem.style.display = user.is_admin ? "" : "none";
 
   const whoEl = document.getElementById("account-who");
   if (whoEl) {
@@ -676,6 +686,189 @@ function initAccountPane() {
       location.reload();
     });
   }
+}
+
+function setMfaActionStatus(message, kind = "") {
+  const el = document.getElementById("mfa-action-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.className = "status-message" + (kind ? " " + kind : "");
+}
+
+function setPasswordChangeStatus(message, kind = "") {
+  const el = document.getElementById("change-password-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.className = "status-message" + (kind ? " " + kind : "");
+}
+
+function bindPasswordChangeForm() {
+  const button = document.getElementById("change-password-btn");
+  if (!button || passwordChangeBound) return;
+  passwordChangeBound = true;
+  button.addEventListener("click", async () => {
+    const currentEl = document.getElementById("change-current-password");
+    const newEl = document.getElementById("change-new-password");
+    const confirmEl = document.getElementById("change-confirm-password");
+    const current = currentEl.value;
+    const newPassword = newEl.value;
+    const confirm = confirmEl.value;
+    setPasswordChangeStatus("");
+
+    if (!current || !newPassword || !confirm) {
+      setPasswordChangeStatus("Enter your current password, new password, and confirmation.", "error");
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setPasswordChangeStatus(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`, "error");
+      return;
+    }
+    if (newPassword !== confirm) {
+      setPasswordChangeStatus("New passwords don't match.", "error");
+      return;
+    }
+    if (newPassword === current) {
+      setPasswordChangeStatus("New password must be different from the current password.", "error");
+      return;
+    }
+
+    button.disabled = true;
+    try {
+      await api.changePassword(current, newPassword);
+      currentEl.value = "";
+      newEl.value = "";
+      confirmEl.value = "";
+      setPasswordChangeStatus("Password changed. Other sessions have been signed out.", "success");
+    } catch (e) {
+      setPasswordChangeStatus(e.message || "Could not change password.", "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function showMfaBackupCodes(codes) {
+  mfaBackupCodes = Array.isArray(codes) ? codes : [];
+  const container = document.getElementById("mfa-backup-codes");
+  const list = document.getElementById("mfa-backup-code-list");
+  if (!container || !list) return;
+  list.innerHTML = "";
+  for (const code of mfaBackupCodes) {
+    const item = document.createElement("li");
+    item.textContent = code;
+    list.appendChild(item);
+  }
+  container.classList.remove("hidden");
+}
+
+function bindMfaPane() {
+  if (mfaPaneBound) return;
+  const enableBtn = document.getElementById("mfa-enable-btn");
+  const verifyBtn = document.getElementById("mfa-verify-btn");
+  const disableBtn = document.getElementById("mfa-disable-btn");
+  const regenerateBtn = document.getElementById("mfa-regenerate-btn");
+  const copyBtn = document.getElementById("mfa-copy-backup-btn");
+  if (!enableBtn) return;
+  mfaPaneBound = true;
+
+  enableBtn.addEventListener("click", async () => {
+    try {
+      const enrollment = await api.mfaEnroll();
+      const enrollmentEl = document.getElementById("mfa-enrollment");
+      enrollmentEl.classList.remove("hidden");
+      document.getElementById("mfa-qr").innerHTML = enrollment.qr_svg;
+      document.getElementById("mfa-secret").textContent = enrollment.secret;
+      document.getElementById("mfa-verify-code").value = "";
+      document.getElementById("mfa-backup-codes").classList.add("hidden");
+      setMfaActionStatus("Scan the QR code or enter the manual secret in your authenticator app.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not start enrollment.", "error");
+    }
+  });
+
+  verifyBtn.addEventListener("click", async () => {
+    const input = document.getElementById("mfa-verify-code");
+    const code = input.value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setMfaActionStatus("Enter a 6-digit verification code.", "error");
+      return;
+    }
+    try {
+      const result = await api.mfaVerify(code);
+      const user = api.getUser();
+      if (user) user.mfa_enabled = true;
+      showMfaBackupCodes(result.backup_codes);
+      renderMfaPane(user);
+      setMfaActionStatus("Two-factor authentication enabled. Save the backup codes shown once.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not verify the code.", "error");
+    }
+  });
+
+  disableBtn.addEventListener("click", async () => {
+    const password = document.getElementById("mfa-password").value;
+    if (!password) {
+      setMfaActionStatus("Enter your password to confirm disabling two-factor authentication.", "error");
+      return;
+    }
+    try {
+      await api.mfaDisable(password);
+      const user = api.getUser();
+      if (user) user.mfa_enabled = false;
+      document.getElementById("mfa-enrollment").classList.add("hidden");
+      document.getElementById("mfa-backup-codes").classList.add("hidden");
+      document.getElementById("mfa-password").value = "";
+      renderMfaPane(user);
+      setMfaActionStatus("Two-factor authentication disabled. Password-only login is active again.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not disable two-factor authentication.", "error");
+    }
+  });
+
+  regenerateBtn.addEventListener("click", async () => {
+    const password = document.getElementById("mfa-password").value;
+    if (!password) {
+      setMfaActionStatus("Enter your password to confirm regenerating backup codes.", "error");
+      return;
+    }
+    try {
+      const result = await api.mfaRegenerateCodes(password);
+      showMfaBackupCodes(result.backup_codes);
+      setMfaActionStatus("New backup codes generated. Save these shown-once codes now.", "success");
+    } catch (e) {
+      setMfaActionStatus(e.message || "Could not regenerate backup codes.", "error");
+    }
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (!mfaBackupCodes.length) return;
+    if (!navigator.clipboard) {
+      setMfaActionStatus("Clipboard access is unavailable; select and copy the codes manually.", "error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(mfaBackupCodes.join("\n"));
+      showToast("Backup codes copied");
+    } catch {
+      setMfaActionStatus("Could not copy automatically; select and copy the codes manually.", "error");
+    }
+  });
+}
+
+function renderMfaPane(user) {
+  const statusEl = document.getElementById("mfa-status");
+  if (!statusEl || !user) return;
+  bindMfaPane();
+  const enabled = !!user.mfa_enabled;
+  statusEl.textContent = !user.mfa_available
+    ? "Not enabled. Two-factor authentication is not configured on this server."
+    : enabled
+      ? "Enabled. Your next login will require a verification or backup code."
+      : "Not enabled. Two-factor authentication is optional; enable it to add another layer of protection.";
+  document.getElementById("mfa-enable-btn").classList.toggle("hidden", enabled);
+  document.getElementById("mfa-disable-btn").classList.toggle("hidden", !enabled);
+  document.getElementById("mfa-regenerate-btn").classList.toggle("hidden", !enabled);
+  document.getElementById("mfa-password-group").classList.toggle("hidden", !enabled);
 }
 
 async function renderRegistrationToggle() {
@@ -716,12 +909,20 @@ async function renderRegistrationToggle() {
 }
 
 async function renderAccountPane() {
+  const user = api.getUser();
+  if (!user) return;
+
+  renderMfaPane(user);
+}
+
+async function renderUsersPane() {
   const listEl = document.getElementById("admin-user-list");
   const statusEl = document.getElementById("admin-status");
   const user = api.getUser();
   if (!user || !user.is_admin) return;
 
   renderRegistrationToggle();
+  bindAdminCreateForm();
 
   if (listEl) {
     listEl.innerHTML = "";
@@ -772,14 +973,36 @@ async function renderAccountPane() {
         const label = document.createElement("span");
         label.textContent = `${u.display_name || u.username} (@${u.username})${u.is_admin ? " — admin" : ""}`;
         row.appendChild(label);
+        if (u.totp_enabled) {
+          const mfaBtn = document.createElement("button");
+          mfaBtn.type = "button";
+          mfaBtn.className = "btn-secondary btn-small";
+          mfaBtn.textContent = "Disable MFA";
+          mfaBtn.addEventListener("click", async () => {
+            if (!confirm(`Disable two-factor authentication for @${u.username}?`)) return;
+            try {
+              await api.setUserMfaEnabled(u.id, false);
+              if (u.id === user.id) user.mfa_enabled = false;
+              if (statusEl) { statusEl.textContent = `Two-factor authentication disabled for @${u.username}.`; statusEl.className = "status-message success"; }
+              renderUsersPane();
+            } catch (e) {
+              if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
+            }
+          });
+          row.appendChild(mfaBtn);
+        }
         if (u.id !== user.id) {
           const resetBtn = document.createElement("button");
           resetBtn.type = "button";
           resetBtn.className = "btn-secondary btn-small";
           resetBtn.textContent = "Reset password";
           resetBtn.addEventListener("click", async () => {
-            const pw = prompt(`New password for @${u.username} (min 6 characters):`);
+            const pw = prompt(`New password for @${u.username} (min 15 characters):`);
             if (!pw) return;
+            if (pw.length < MIN_PASSWORD_LENGTH) {
+              if (statusEl) { statusEl.textContent = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`; statusEl.className = "status-message error"; }
+              return;
+            }
             try {
               await api.resetUserPassword(u.id, pw);
               if (statusEl) { statusEl.textContent = `Password reset for @${u.username}.`; statusEl.className = "status-message success"; }
@@ -797,7 +1020,7 @@ async function renderAccountPane() {
             if (!confirm(`Delete @${u.username} and all their data?`)) return;
             try {
               await api.deleteUser(u.id);
-              renderAccountPane();
+              renderUsersPane();
             } catch (e) {
               if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
             }
@@ -814,15 +1037,16 @@ async function renderAccountPane() {
 
 function bindAdminCreateForm() {
   const createBtn = document.getElementById("admin-create-btn");
-  if (!createBtn) return;
+  if (!createBtn || adminCreateFormBound) return;
+  adminCreateFormBound = true;
   createBtn.addEventListener("click", async () => {
     const usernameEl = document.getElementById("admin-new-username");
     const passwordEl = document.getElementById("admin-new-password");
     const statusEl = document.getElementById("admin-status");
     const username = usernameEl.value.trim();
     const password = passwordEl.value;
-    if (!username || password.length < 6) {
-      if (statusEl) { statusEl.textContent = "Username and a password of at least 6 characters are required."; statusEl.className = "status-message error"; }
+    if (!username || password.length < MIN_PASSWORD_LENGTH) {
+      if (statusEl) { statusEl.textContent = `Username and a password of at least ${MIN_PASSWORD_LENGTH} characters are required.`; statusEl.className = "status-message error"; }
       return;
     }
     try {
@@ -830,7 +1054,7 @@ function bindAdminCreateForm() {
       usernameEl.value = "";
       passwordEl.value = "";
       if (statusEl) { statusEl.textContent = `User @${username.toLowerCase()} created.`; statusEl.className = "status-message success"; }
-      renderAccountPane();
+      renderUsersPane();
     } catch (e) {
       if (statusEl) { statusEl.textContent = e.message; statusEl.className = "status-message error"; }
     }
@@ -838,8 +1062,8 @@ function bindAdminCreateForm() {
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindAdminCreateForm(); });
+  document.addEventListener("DOMContentLoaded", () => { initSettingsModal(); bindPasswordChangeForm(); });
 } else {
   initSettingsModal();
-  bindAdminCreateForm();
+  bindPasswordChangeForm();
 }

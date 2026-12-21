@@ -21,7 +21,7 @@ async function request(path, options = {}) {
     opts.body = JSON.stringify(options.body);
   }
   const res = await fetch(API_BASE + path, opts);
-  if (res.status === 401) {
+  if (res.status === 401 && !options.preserveAuthError) {
     currentUser = null;
     showLoginOverlay();
     throw Object.assign(new Error("Not signed in"), { status: 401 });
@@ -57,10 +57,33 @@ export async function checkAuth() {
 }
 
 export async function login(username, password) {
-  currentUser = await request("/auth/login", { method: "POST", body: { username, password } });
-  // login returns {ok}; fetch identity
+  const result = await request("/auth/login", { method: "POST", body: { username, password } });
+  if (result.mfa_required) return result;
+  // A normal login returns {ok}; fetch identity only after a session exists.
   currentUser = await request("/auth/me");
   return currentUser;
+}
+
+export async function loginMfa(challenge, code) {
+  await request("/auth/login/mfa", { method: "POST", body: { challenge, code } });
+  currentUser = await request("/auth/me");
+  return currentUser;
+}
+
+export async function mfaEnroll() {
+  return request("/auth/mfa/enroll", { method: "POST" });
+}
+
+export async function mfaVerify(code) {
+  return request("/auth/mfa/verify", { method: "POST", body: { code } });
+}
+
+export async function mfaDisable(password) {
+  return request("/auth/mfa/disable", { method: "POST", body: { password } });
+}
+
+export async function mfaRegenerateCodes(password) {
+  return request("/auth/mfa/backup-codes/regenerate", { method: "POST", body: { password } });
 }
 
 export async function register(username, password, displayName) {
@@ -70,6 +93,14 @@ export async function register(username, password, displayName) {
   });
   currentUser = await request("/auth/me");
   return currentUser;
+}
+
+export async function changePassword(currentPassword, newPassword) {
+  return request("/auth/password", {
+    method: "PUT",
+    preserveAuthError: true,
+    body: { current_password: currentPassword, new_password: newPassword }
+  });
 }
 
 export async function logout() {
@@ -249,6 +280,10 @@ export async function setUserAdmin(userId, isAdmin) {
   return request(`/admin/users/${userId}/admin`, { method: "PUT", body: { is_admin: !!isAdmin } });
 }
 
+export async function setUserMfaEnabled(userId, enabled) {
+  return request(`/admin/users/${userId}/mfa`, { method: "PUT", body: { enabled: !!enabled } });
+}
+
 // --- registration toggle (admin) ---
 
 export async function getRegistrationAllowed() {
@@ -290,13 +325,22 @@ export function initLoginOverlay(onSuccess) {
   const usernameInput = document.getElementById("login-username");
   const passwordInput = document.getElementById("login-password");
   const confirmInput = document.getElementById("login-password-confirm");
+  const usernameGroup = document.getElementById("login-username-group");
+  const passwordGroup = document.getElementById("login-password-group");
   const confirmGroup = document.getElementById("login-confirm-group");
   const hintEl = document.getElementById("login-password-hint");
   const errorEl = document.getElementById("login-error");
+  const mfaGroup = document.getElementById("login-mfa-group");
+  const mfaCodeInput = document.getElementById("login-mfa-code");
+  const mfaLabel = document.getElementById("login-mfa-label");
+  const mfaHint = document.getElementById("login-mfa-hint");
+  const backupToggle = document.getElementById("login-backup-toggle");
   if (!form) return;
 
   const MIN_PASSWORD = 15;
   let mode = "login";
+  let challenge = null;
+  let backupMode = false;
 
   function setMessage(msg, kind) {
     if (!errorEl) return;
@@ -304,21 +348,77 @@ export function initLoginOverlay(onSuccess) {
     errorEl.className = "status-message" + (kind ? " " + kind : "");
   }
 
+  function updateMfaInput() {
+    if (!mfaCodeInput) return;
+    mfaCodeInput.inputMode = backupMode ? "none" : "numeric";
+    mfaCodeInput.autocomplete = backupMode ? "off" : "one-time-code";
+    mfaCodeInput.maxLength = backupMode ? 9 : 6;
+    if (backupMode) mfaCodeInput.removeAttribute("pattern");
+    else mfaCodeInput.setAttribute("pattern", "[0-9]*");
+    mfaCodeInput.placeholder = backupMode ? "abcd-1234" : "123456";
+    if (mfaLabel) mfaLabel.textContent = backupMode ? "Backup code" : "Verification code";
+    if (mfaHint) {
+      mfaHint.textContent = backupMode
+        ? "Enter one of your one-time backup codes."
+        : "Enter the 6-digit code from your authenticator app.";
+    }
+    if (backupToggle) {
+      backupToggle.textContent = backupMode ? "Use a verification code instead" : "Use a backup code instead";
+    }
+  }
+
   function setMode(next) {
     mode = next;
     const registering = mode === "register";
-    if (confirmGroup) confirmGroup.classList.toggle("hidden", !registering);
+    const mfaMode = mode === "mfa";
+    if (usernameGroup) usernameGroup.classList.toggle("hidden", mfaMode);
+    if (passwordGroup) passwordGroup.classList.toggle("hidden", mfaMode);
+    if (confirmGroup) confirmGroup.classList.toggle("hidden", !registering || mfaMode);
+    if (mfaGroup) mfaGroup.classList.toggle("hidden", !mfaMode);
     if (hintEl) hintEl.style.display = registering ? "" : "none";
-    if (submitBtn) submitBtn.textContent = registering ? "Register" : "Sign in";
-    if (registerBtn) registerBtn.textContent = registering ? "Cancel" : "Create account";
+    if (submitBtn) submitBtn.textContent = registering ? "Register" : (mfaMode ? "Verify" : "Sign in");
+    if (registerBtn) {
+      registerBtn.classList.toggle("hidden", mfaMode);
+      registerBtn.textContent = registering ? "Cancel" : "Create account";
+    }
     if (passwordInput) passwordInput.autocomplete = registering ? "new-password" : "current-password";
     if (confirmInput) confirmInput.value = "";
+    if (mfaMode) {
+      challenge = challenge || null;
+      mfaCodeInput.value = "";
+      backupMode = false;
+      updateMfaInput();
+      mfaCodeInput.focus();
+    } else {
+      challenge = null;
+    }
     setMessage("");
   }
 
   async function submit(e) {
     e.preventDefault();
     setMessage("");
+
+    if (mode === "mfa") {
+      const code = mfaCodeInput.value.trim();
+      if (!challenge || !code) {
+        setMessage("Enter your verification or backup code.", "error");
+        return;
+      }
+      if (!backupMode && !/^\d{6}$/.test(code)) {
+        setMessage("Enter a 6-digit verification code.", "error");
+        return;
+      }
+      try {
+        await loginMfa(challenge, code);
+        hideLoginOverlay();
+        if (onSuccess) await onSuccess();
+      } catch (err) {
+        setMessage(err.message || "Invalid code", "error");
+      }
+      return;
+    }
+
     const username = usernameInput.value.trim();
     const password = passwordInput.value;
     if (!username || !password) {
@@ -339,7 +439,13 @@ export function initLoginOverlay(onSuccess) {
 
     try {
       if (mode === "login") {
-        await login(username, password);
+        const result = await login(username, password);
+        if (result && result.mfa_required) {
+          challenge = result.challenge;
+          setMode("mfa");
+          setMessage("Password accepted. Enter your verification code.", "success");
+          return;
+        }
       } else {
         await register(username, password);
         setMessage("Account created successfully. Signing you in\u2026", "success");
@@ -357,6 +463,15 @@ export function initLoginOverlay(onSuccess) {
   if (registerBtn) {
     registerBtn.addEventListener("click", () => {
       setMode(mode === "login" ? "register" : "login");
+    });
+  }
+  if (backupToggle) {
+    backupToggle.addEventListener("click", () => {
+      backupMode = !backupMode;
+      mfaCodeInput.value = "";
+      updateMfaInput();
+      mfaCodeInput.focus();
+      setMessage("");
     });
   }
   setMode("login");

@@ -1,12 +1,12 @@
-const CACHE_NAME = "bible-companion-v12";
+const CACHE_NAME = "bible-companion-v17";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./css/app.css",
-  "./js/app.js",
-  "./js/bible.js",
-  "./js/settings.js",
-  "./js/api.js",
+  "./css/app.css?v=17",
+  "./js/app.js?v=17",
+  "./js/bible.js?v=17",
+  "./js/settings.js?v=17",
+  "./js/api.js?v=17",
   "./manifest.json"
 ];
 
@@ -42,23 +42,22 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(event.request).then((response) => {
-        if (!response || response.status !== 200 || response.type !== "basic") {
-          return response;
-        }
-
-        const responseToCache = response.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseToCache);
-        });
-
+    // Revalidate static assets so a cached HTML/JS pair cannot come from
+    // different application versions. Fall back to the cache only offline.
+    fetch(event.request).then((response) => {
+      if (!response || response.status !== 200 || response.type !== "basic") {
         return response;
-      }).catch(() => {
-        return caches.match("./index.html");
+      }
+
+      const responseToCache = response.clone();
+      caches.open(CACHE_NAME).then((cache) => {
+        cache.put(event.request, responseToCache);
+      });
+
+      return response;
+    }).catch(() => {
+      return caches.match(event.request).then((cached) => {
+        return cached || caches.match("./index.html");
       });
     })
   );

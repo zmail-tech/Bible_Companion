@@ -7,7 +7,9 @@ import copy
 import json
 import os
 import re
+import secrets
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -15,8 +17,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 import db
-from auth import (clear_session, create_session, get_current_user,
-                  hash_password, require_admin, verify_password)
+import mfa
+import ratelimit
+from auth import (SESSION_COOKIE, clear_session, create_session, get_current_user,
+                  hash_password, hash_token, require_admin, verify_password)
 
 # Env var seeds the initial value only; afterwards the app_settings row (which
 # admins can toggle in Settings -> Account) is the source of truth.
@@ -48,6 +52,37 @@ async def healthz():
 MIN_PASSWORD_LENGTH = 15
 
 
+def validate_password_length(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+
+
+def rate_limit_exception(detail: str, retry_after: int) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=detail,
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def require_mfa_config() -> None:
+    if not mfa.mfa_available():
+        raise HTTPException(503, mfa.UNCONFIGURED_DETAIL)
+
+
+def decrypt_mfa_secret(encrypted: str) -> str:
+    try:
+        return mfa.decrypt_secret(encrypted)
+    except mfa.MFAConfigError:
+        raise HTTPException(503, mfa.UNCONFIGURED_DETAIL)
+
+
+def json_list(value) -> list:
+    if isinstance(value, (str, bytearray, memoryview)):
+        return json.loads(value)
+    return value if isinstance(value, list) else []
+
+
 class RegisterBody(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     password: str = Field(max_length=256)
@@ -55,9 +90,14 @@ class RegisterBody(BaseModel):
 
 
 @app.post("/api/auth/register")
-async def register(body: RegisterBody, response: Response):
-    if len(body.password) < MIN_PASSWORD_LENGTH:
-        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+async def register(request: Request, body: RegisterBody, response: Response):
+    ip = ratelimit.get_client_ip(request)
+    retry_after = ratelimit.register_by_ip.retry_after(ip)
+    if retry_after is not None:
+        raise rate_limit_exception(ratelimit.REGISTER_RATE_LIMIT_DETAIL, retry_after)
+    # Count every request that reaches the endpoint, including rejected ones.
+    ratelimit.register_by_ip.record(ip)
+    validate_password_length(body.password)
     async with db.pool().acquire() as conn:
         user_count = await conn.fetchval("SELECT count(*) FROM users")
         if user_count > 0:
@@ -118,16 +158,268 @@ class LoginBody(BaseModel):
 
 
 @app.post("/api/auth/login")
-async def login(body: LoginBody, response: Response):
+async def login(request: Request, body: LoginBody, response: Response):
+    username = body.username.strip().lower()
+    ip = ratelimit.get_client_ip(request)
+    retry_after = ratelimit.login_retry_after(username, ip)
+    if retry_after is not None:
+        raise rate_limit_exception(ratelimit.LOGIN_RATE_LIMIT_DETAIL, retry_after)
     async with db.pool().acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT id, password_hash FROM users WHERE username = $1",
-            body.username.strip().lower(),
+            "SELECT id, password_hash, totp_enabled FROM users WHERE username = $1",
+            username,
         )
     if not row or not verify_password(body.password, row["password_hash"]):
+        # Only a failed password check counts; successful/MFA logins do not.
+        ratelimit.record_login_failure(username, ip)
         raise HTTPException(401, "Invalid username or password")
+    if row["totp_enabled"]:
+        require_mfa_config()
+        token = secrets.token_urlsafe(32)
+        expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+        async with db.pool().acquire() as conn:
+            await conn.execute("DELETE FROM mfa_challenges WHERE expires_at < now()")
+            await conn.execute(
+                "INSERT INTO mfa_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
+                mfa.hash_token(token), row["id"], expires,
+            )
+        # A password-only login for an enrolled user must not create a session.
+        return {"mfa_required": True, "challenge": token}
     await create_session(response, row["id"])
     return {"ok": True}
+
+
+class PasswordChangeBody(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+
+
+@app.put("/api/auth/password")
+async def change_password(request: Request, body: PasswordChangeBody,
+                          user: dict = Depends(get_current_user)):
+    validate_password_length(body.new_password)
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise HTTPException(401, "Not signed in")
+    token_hash = hash_token(token)
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE", user["id"]
+            )
+            if row is None or not verify_password(body.current_password, row["password_hash"]):
+                raise HTTPException(401, "Current password is incorrect")
+            await conn.execute(
+                "UPDATE users SET password_hash = $1 WHERE id = $2",
+                hash_password(body.new_password), user["id"],
+            )
+            # Keep the session that made this request; revoke every other one.
+            await conn.execute(
+                "DELETE FROM sessions WHERE user_id = $1 AND token_hash != $2",
+                user["id"], token_hash,
+            )
+    return {"ok": True}
+
+
+class LoginMfaBody(BaseModel):
+    challenge: str = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=1, max_length=32)
+
+
+@app.post("/api/auth/login/mfa")
+async def login_mfa(body: LoginMfaBody, response: Response):
+    require_mfa_config()
+    failure = False
+    user_id = None
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """
+                SELECT c.user_id, c.expires_at, c.attempts,
+                       u.totp_secret_encrypted, u.backup_codes
+                FROM mfa_challenges c JOIN users u ON u.id = c.user_id
+                WHERE c.token_hash = $1
+                FOR UPDATE OF c, u
+                """,
+                mfa.hash_token(body.challenge),
+            )
+            if row is None:
+                failure = True
+            else:
+                user_id = row["user_id"]
+                if (row["expires_at"] <= datetime.now(timezone.utc)
+                        or row["attempts"] >= 5):
+                    await conn.execute("DELETE FROM mfa_challenges WHERE token_hash = $1",
+                                       mfa.hash_token(body.challenge))
+                    failure = True
+                else:
+                    secret = (decrypt_mfa_secret(row["totp_secret_encrypted"])
+                              if row["totp_secret_encrypted"] else None)
+                    code = body.code.strip()
+                    valid = bool(
+                        secret and re.fullmatch(r"\d{6}", code)
+                        and mfa.verify_totp(secret, code)
+                    )
+                    codes = json_list(row["backup_codes"])
+                    backup_hash = mfa.hash_backup_code(code)
+                    backup_index = next(
+                        (i for i, value in enumerate(codes) if value == backup_hash), None
+                    )
+                    if not valid and backup_index is not None:
+                        remaining = codes[:backup_index] + codes[backup_index + 1:]
+                        await conn.execute(
+                            "UPDATE users SET backup_codes = $1::jsonb WHERE id = $2",
+                            json.dumps(remaining), user_id,
+                        )
+                        valid = True
+                    if not valid:
+                        attempts = row["attempts"] + 1
+                        if attempts >= 5:
+                            await conn.execute(
+                                "DELETE FROM mfa_challenges WHERE token_hash = $1",
+                                mfa.hash_token(body.challenge),
+                            )
+                        else:
+                            await conn.execute(
+                                "UPDATE mfa_challenges SET attempts = $1 WHERE token_hash = $2",
+                                attempts, mfa.hash_token(body.challenge),
+                            )
+                        failure = True
+                    else:
+                        await conn.execute(
+                            "DELETE FROM mfa_challenges WHERE token_hash = $1",
+                            mfa.hash_token(body.challenge),
+                        )
+        if failure:
+            raise HTTPException(400, "Invalid code")
+    await create_session(response, user_id)
+    return {"ok": True}
+
+
+class MfaCodeBody(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+
+
+class MfaPasswordBody(BaseModel):
+    password: str = Field(max_length=256)
+
+
+@app.post("/api/auth/mfa/enroll")
+async def mfa_enroll(user: dict = Depends(get_current_user)):
+    require_mfa_config()
+    secret = mfa.new_totp_secret()
+    encrypted = mfa.encrypt_secret(secret)
+    uri = mfa.provisioning_uri(secret, user["username"])
+    qr = mfa.qr_svg(uri)
+    async with db.pool().acquire() as conn:
+        await conn.execute(
+            "UPDATE users SET totp_pending_encrypted = $1 WHERE id = $2",
+            encrypted, user["id"],
+        )
+    return {"otpauth_url": uri, "secret": secret, "qr_svg": qr}
+
+
+@app.post("/api/auth/mfa/verify")
+async def mfa_verify(body: MfaCodeBody, user: dict = Depends(get_current_user)):
+    require_mfa_config()
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT totp_pending_encrypted FROM users WHERE id = $1 FOR UPDATE",
+                user["id"],
+            )
+            if row is None or not row["totp_pending_encrypted"]:
+                raise HTTPException(400, "Start two-factor enrollment first")
+            secret = decrypt_mfa_secret(row["totp_pending_encrypted"])
+            if not mfa.verify_totp(secret, body.code.strip()):
+                raise HTTPException(400, "Invalid code")
+            codes, hashes = mfa.generate_backup_codes()
+            await conn.execute(
+                """
+                UPDATE users
+                SET totp_secret_encrypted = $1,
+                    totp_pending_encrypted = NULL,
+                    totp_enabled = TRUE,
+                    backup_codes = $2::jsonb
+                WHERE id = $3
+                """,
+                row["totp_pending_encrypted"], json.dumps(hashes), user["id"],
+            )
+    return {"ok": True, "backup_codes": codes}
+
+
+@app.post("/api/auth/mfa/disable")
+async def mfa_disable(body: MfaPasswordBody, user: dict = Depends(get_current_user)):
+    require_mfa_config()
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE", user["id"]
+            )
+            if row is None or not verify_password(body.password, row["password_hash"]):
+                raise HTTPException(401, "Invalid password")
+            await conn.execute(
+                """
+                UPDATE users
+                SET totp_secret_encrypted = NULL,
+                    totp_pending_encrypted = NULL,
+                    totp_enabled = FALSE,
+                    backup_codes = '[]'::jsonb
+                WHERE id = $1
+                """,
+                user["id"],
+            )
+            await conn.execute("DELETE FROM mfa_challenges WHERE user_id = $1", user["id"])
+    return {"ok": True}
+
+
+@app.post("/api/auth/mfa/backup-codes/regenerate")
+async def mfa_regenerate(body: MfaPasswordBody, user: dict = Depends(get_current_user)):
+    require_mfa_config()
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT password_hash, totp_enabled FROM users WHERE id = $1 FOR UPDATE",
+                user["id"],
+            )
+            if row is None or not verify_password(body.password, row["password_hash"]):
+                raise HTTPException(401, "Invalid password")
+            if not row["totp_enabled"]:
+                raise HTTPException(400, "Two-factor authentication is not enabled")
+            codes, hashes = mfa.generate_backup_codes()
+            await conn.execute(
+                "UPDATE users SET backup_codes = $1::jsonb WHERE id = $2",
+                json.dumps(hashes), user["id"],
+            )
+    return {"ok": True, "backup_codes": codes}
+
+
+class AdminMfaBody(BaseModel):
+    enabled: bool
+
+
+@app.put("/api/admin/users/{user_id}/mfa")
+async def set_user_mfa(user_id: int, body: AdminMfaBody,
+                       admin: dict = Depends(require_admin)):
+    if body.enabled:
+        raise HTTPException(400, "Two-factor authentication must be enabled through enrollment")
+    async with db.pool().acquire() as conn:
+        async with conn.transaction():
+            result = await conn.execute(
+                """
+                UPDATE users
+                SET totp_secret_encrypted = NULL,
+                    totp_pending_encrypted = NULL,
+                    totp_enabled = FALSE,
+                    backup_codes = '[]'::jsonb
+                WHERE id = $1
+                """,
+                user_id,
+            )
+            if result.endswith("0"):
+                raise HTTPException(404, "User not found")
+            await conn.execute("DELETE FROM mfa_challenges WHERE user_id = $1", user_id)
+    return {"ok": True, "enabled": False}
 
 
 @app.post("/api/auth/logout")
@@ -145,7 +437,7 @@ async def me(user: dict = Depends(get_current_user)):
 
 class CreateUserBody(BaseModel):
     username: str
-    password: str = Field(min_length=6)
+    password: str = Field(max_length=256)
     display_name: str = ""
 
 
@@ -153,13 +445,14 @@ class CreateUserBody(BaseModel):
 async def list_users(_: dict = Depends(require_admin)):
     async with db.pool().acquire() as conn:
         rows = await conn.fetch(
-            "SELECT id, username, display_name, is_admin, created_at FROM users ORDER BY id"
+            "SELECT id, username, display_name, is_admin, totp_enabled, created_at FROM users ORDER BY id"
         )
     return [dict(r) for r in rows]
 
 
 @app.post("/api/admin/users")
 async def create_user(body: CreateUserBody, _: dict = Depends(require_admin)):
+    validate_password_length(body.password)
     username = body.username.strip().lower()
     if not re.fullmatch(r"[a-z0-9_.-]{2,64}", username):
         raise HTTPException(400, "Username may contain letters, numbers, . _ -")
@@ -177,12 +470,13 @@ async def create_user(body: CreateUserBody, _: dict = Depends(require_admin)):
 
 
 class ResetPasswordBody(BaseModel):
-    password: str = Field(min_length=6)
+    password: str = Field(max_length=256)
 
 
 @app.post("/api/admin/users/{user_id}/password")
 async def reset_password(user_id: int, body: ResetPasswordBody,
                          admin: dict = Depends(require_admin)):
+    validate_password_length(body.password)
     async with db.pool().acquire() as conn:
         result = await conn.execute(
             "UPDATE users SET password_hash = $1 WHERE id = $2",
