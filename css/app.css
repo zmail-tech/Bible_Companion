@@ -99,6 +99,7 @@ body {
   color: var(--text-primary);
   line-height: 1.6;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
   background-image:
     repeating-linear-gradient(
@@ -114,6 +115,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 /* --- Header --- */
