@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js?v=20";
+import * as api from "./api.js?v=21";
 
 const DEFAULT_SETTINGS = {
   providers: [],
@@ -80,7 +80,10 @@ function migrateModelsToSettings(data) {
 }
 
 function isNewFormat(data) {
-  return data && Array.isArray(data.providers) && data.providers.length > 0;
+  // A providers array (even empty) marks the new shape: a fresh account that
+  // hasn't added a provider yet stores providers: [], and requiring length > 0
+  // made migrateOldSettings discard its whole settings blob.
+  return data && Array.isArray(data.providers);
 }
 
 function hasNewModelFields(data) {
