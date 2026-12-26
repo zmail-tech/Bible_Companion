@@ -3382,6 +3382,29 @@ header#app-header {
   #ai-collapse-label {
     display: inline;
   }
+
+  /* Phone panel-header controls are the only way to hide/show either pane,
+     so they need touch-friendly sizes and a toolbar-styled header. */
+  #ai-header {
+    border-bottom-width: 3px;
+  }
+
+  #ai-header .ai-collapse-btn,
+  #ai-header .ai-expand-btn {
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.85rem;
+  }
+
+  /* With the panel collapsed this button is the only way back, so on phones
+     it gets a prominent bordered treatment. */
+  #ai-intent-box .ai-expand-btn {
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.85rem;
+    border: 1px solid var(--gold);
+    background: var(--parchment-dark);
+  }
   }
 
 .bible-source-note {

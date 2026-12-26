@@ -1,12 +1,12 @@
-const CACHE_NAME = "bible-companion-v22";
+const CACHE_NAME = "bible-companion-v23";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./css/app.css?v=22",
-  "./js/app.js?v=22",
-  "./js/bible.js?v=22",
-  "./js/settings.js?v=22",
-  "./js/api.js?v=22",
+  "./css/app.css?v=23",
+  "./js/app.js?v=23",
+  "./js/bible.js?v=23",
+  "./js/settings.js?v=23",
+  "./js/api.js?v=23",
   "./manifest.json"
 ];
 
