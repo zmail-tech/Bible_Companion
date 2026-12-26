@@ -931,6 +931,10 @@ header#app-header {
   padding: 0.1em 0;
   cursor: pointer;
   line-height: 1.8;
+  /* Keep long-press selection gestures from triggering text selection
+     or the iOS touch callout. */
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
 }
 
 .verse:hover {

@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=24";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=24";
-import * as api from "./api.js?v=24";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=25";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=25";
+import * as api from "./api.js?v=25";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -857,7 +857,7 @@ function initCopySelectionChip() {
   chip.type = "button";
   chip.className = "copy-selection-chip hidden";
   chip.textContent = "Copy selection";
-  chip.title = "Copy the highlighted verses (or the whole chapter if none are selected)";
+  chip.title = "Long-press a verse to toggle it";
   chip.addEventListener("click", copySelectedVerses);
   container.appendChild(chip);
 }
@@ -1400,15 +1400,82 @@ function setupStrongTooltips(container) {
 function setupVerseSelection(container) {
   let lastClickedVerse = null;
 
+  // Long-press gesture (touch and mouse alike): pointerdown on a verse
+  // starts a timer; if it elapses without pointerup, pointercancel, or
+  // >10px of movement, the verse is toggled in the selection and the
+  // click that follows pointerup is suppressed via longPressFired.
+  const LONG_PRESS_MS = 450;
+  const LONG_PRESS_MOVE_THRESHOLD_PX = 10;
+  let longPressTimer = null;
+  let longPressStartPos = null;
+  let longPressFired = false;
+
+  container.addEventListener("pointerdown", (e) => {
+    const verse = e.target.closest(".verse");
+    if (!verse) return;
+    longPressFired = false;
+    longPressStartPos = { x: e.clientX, y: e.clientY };
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      longPressFired = true;
+      const tab = getActiveTab();
+      if (!tab) return;
+      const vi = Number(verse.dataset.verse);
+      if (tab.selectedVerses.has(vi)) {
+        tab.selectedVerses.delete(vi);
+        verse.classList.remove("selected");
+      } else {
+        tab.selectedVerses.add(vi);
+        verse.classList.add("selected");
+      }
+      lastClickedVerse = vi;
+      updateSendButtonState();
+    }, LONG_PRESS_MS);
+  });
+
+  container.addEventListener("pointermove", (e) => {
+    if (!longPressTimer || !longPressStartPos) return;
+    const dx = e.clientX - longPressStartPos.x;
+    const dy = e.clientY - longPressStartPos.y;
+    if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_THRESHOLD_PX) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  });
+
+  const cancelLongPress = () => {
+    clearTimeout(longPressTimer);
+    longPressTimer = null;
+    longPressStartPos = null;
+  };
+  container.addEventListener("pointerup", cancelLongPress);
+  container.addEventListener("pointercancel", cancelLongPress);
+
   container.addEventListener("click", (e) => {
     const verse = e.target.closest(".verse");
     if (!verse) return;
+
+    // A long-press already toggled this verse; skip the click that
+    // follows pointerup so the toggle is not overwritten.
+    if (longPressFired) {
+      longPressFired = false;
+      return;
+    }
 
     e.preventDefault();
     const clickedIndex = Number(verse.dataset.verse);
     const allVerses = container.querySelectorAll(".verse");
     const tab = getActiveTab();
     if (!tab) return;
+
+    // Tap, tap = range: when the selection is exactly the single anchor
+    // verse and a different verse is tapped, extend to the contiguous
+    // inclusive range anchor -> tapped verse.
+    const anchorIsSoleSelection =
+      lastClickedVerse !== null &&
+      tab.selectedVerses.size === 1 &&
+      tab.selectedVerses.has(lastClickedVerse);
 
     if (e.shiftKey && lastClickedVerse !== null) {
       tab.selectedVerses.clear();
@@ -1432,6 +1499,16 @@ function setupVerseSelection(container) {
         tab.selectedVerses.add(vi);
         verse.classList.add("selected");
       }
+    } else if (anchorIsSoleSelection && lastClickedVerse !== clickedIndex) {
+      const start = Math.min(lastClickedVerse, clickedIndex);
+      const end = Math.max(lastClickedVerse, clickedIndex);
+      allVerses.forEach((v) => {
+        const vi = Number(v.dataset.verse);
+        if (vi >= start && vi <= end) {
+          tab.selectedVerses.add(vi);
+          v.classList.add("selected");
+        }
+      });
     } else {
       tab.selectedVerses.clear();
       allVerses.forEach((v) => v.classList.remove("selected"));
@@ -2243,7 +2320,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=24")
+    navigator.serviceWorker.register("sw.js?v=25")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })
