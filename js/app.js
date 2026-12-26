@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=21";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=21";
-import * as api from "./api.js?v=21";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=22";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=22";
+import * as api from "./api.js?v=22";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -1022,6 +1022,13 @@ async function startApp() {
 
   initPrayerMode();
   initNotesMode();
+
+  // Re-assert sidebar state once after hydration: the initial pane render
+  // can race tab hydration and leave the sidebar blank on first paint.
+  // Both calls are idempotent (they rewrite the pane from saved state).
+  setSidebarTab(getUi("sidebarTab", "commentary"));
+  const active = getActiveTab();
+  if (active) restoreAIResponse(active);
 }
 
 // --- Navigation ---
@@ -2236,7 +2243,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=21")
+    navigator.serviceWorker.register("sw.js?v=22")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })

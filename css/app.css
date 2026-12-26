@@ -1075,6 +1075,12 @@ header#app-header {
   background: rgba(255, 255, 255, 0.12);
 }
 
+/* The icon-only collapse button carries its text label only on phones,
+   where the rotated chevrons alone are not readable (see <=768px query). */
+#ai-collapse-label {
+  display: none;
+}
+
 #ai-header {
   display: flex;
   align-items: center;
@@ -3360,6 +3366,21 @@ header#app-header {
 
   .settings-form-actions {
     padding: 0.75rem 1rem;
+  }
+
+  /* On phones the horizontal chevrons read poorly, so they are rotated to
+     act as vertical direction cues: pointing up = the pane grows toward
+     full screen, pointing down = it tucks away. rotate(90deg) turns the
+     left-pointing "<<" upward and the right-pointing ">>" downward. */
+  #bible-collapse-btn svg,
+  #ai-collapse-btn svg,
+  #bible-expand-btn svg,
+  #ai-expand-btn svg {
+    transform: rotate(90deg);
+  }
+
+  #ai-collapse-label {
+    display: inline;
   }
   }
 
