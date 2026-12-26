@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=19";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, loadModelLists } from "./settings.js?v=19";
-import * as api from "./api.js?v=19";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=20";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=20";
+import * as api from "./api.js?v=20";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -140,7 +140,9 @@ function restoreAIResponse(tab) {
 }
 
 function renderTabBar() {
-  const tabBar = document.getElementById("tab-bar");
+  // #tab-bar now hosts the persistent #mode-tabs segment plus #tab-bar-items;
+  // only the items container is re-rendered so the mode tabs survive.
+  const tabBar = document.getElementById("tab-bar-items");
   if (!tabBar) return;
   tabBar.innerHTML = "";
 
@@ -783,64 +785,81 @@ function showToast(message) {
   }, 1500);
 }
 
-function initCopyControls() {
-  const copyTextBtn = document.getElementById("copy-text-btn");
-  const includeVersion = document.getElementById("copy-include-version");
-  const includeReference = document.getElementById("copy-include-reference");
+function updateCopyChipVisibility() {
+  const chip = document.getElementById("copy-selection-chip");
+  if (!chip) return;
+  const tab = getActiveTab();
+  const count = tab && tab.selectedVerses ? tab.selectedVerses.size : 0;
+  chip.classList.toggle("hidden", count === 0);
+  chip.textContent = count > 1 ? `Copy ${count} verses` : "Copy selection";
+}
 
-  if (!copyTextBtn || !includeVersion || !includeReference) return;
+async function copySelectedVerses() {
+  const tab = getActiveTab();
+  if (!tab) return;
 
-  copyTextBtn.addEventListener("click", async () => {
-    const tab = getActiveTab();
-    if (!tab) return;
+  const copyPrefs = getCopySettings();
+  const withVersion = !!copyPrefs.copyIncludeVersion;
+  const withReference = !!copyPrefs.copyIncludeReference;
 
-    const withVersion = includeVersion.checked;
-    const withReference = includeReference.checked;
-
-    let suffix = "";
-    if (withVersion || withReference) {
-      const parts = [];
-      if (withReference) {
-        if (tab.selectedVerses.size > 0) {
-          const sortedSelection = Array.from(tab.selectedVerses).sort((a, b) => a - b);
-          const startVerse = sortedSelection[0];
-          const endVerse = sortedSelection[sortedSelection.length - 1];
-          parts.push(formatVerseRange(tab.book, tab.chapter, startVerse, endVerse));
-        } else {
-          parts.push(formatVerseReference(tab.book, tab.chapter, ""));
-        }
-      }
-      if (withVersion) {
-        parts.push("BSB");
-      }
-      if (parts.length > 0) {
-        suffix = ` - ${parts.join(" | ")}`;
-      }
-    }
-
-    let text;
-    try {
+  let suffix = "";
+  if (withVersion || withReference) {
+    const parts = [];
+    if (withReference) {
       if (tab.selectedVerses.size > 0) {
-        text = await getSelectedVersesText();
+        const sortedSelection = Array.from(tab.selectedVerses).sort((a, b) => a - b);
+        const startVerse = sortedSelection[0];
+        const endVerse = sortedSelection[sortedSelection.length - 1];
+        parts.push(formatVerseRange(tab.book, tab.chapter, startVerse, endVerse));
       } else {
-        text = await getChapterTextOnly();
+        parts.push(formatVerseReference(tab.book, tab.chapter, ""));
       }
-    } catch (err) {
-      console.error("Error loading Bible data:", err);
-      showToast("Failed to load Bible data");
-      return;
     }
-
-    if (suffix) {
-      text = `${text}${suffix}`;
+    if (withVersion) {
+      parts.push("BSB");
     }
+    if (parts.length > 0) {
+      suffix = ` - ${parts.join(" | ")}`;
+    }
+  }
 
-    navigator.clipboard.writeText(text).then(() => {
-      showToast("Text copied to clipboard");
-    }).catch(() => {
-      showToast("Failed to copy");
-    });
+  let text;
+  try {
+    if (tab.selectedVerses.size > 0) {
+      text = await getSelectedVersesText();
+    } else {
+      text = await getChapterTextOnly();
+    }
+  } catch (err) {
+    console.error("Error loading Bible data:", err);
+    showToast("Failed to load Bible data");
+    return;
+  }
+
+  if (suffix) {
+    text = `${text}${suffix}`;
+  }
+
+  navigator.clipboard.writeText(text).then(() => {
+    showToast("Text copied to clipboard");
+  }).catch(() => {
+    showToast("Failed to copy");
   });
+}
+
+// Sticky chip inside #verse-container (the scroll container). Created once;
+// renderChapter re-inserts it as the first child after clearing the container.
+function initCopySelectionChip() {
+  const container = document.getElementById("verse-container");
+  if (!container) return;
+  const chip = document.createElement("button");
+  chip.id = "copy-selection-chip";
+  chip.type = "button";
+  chip.className = "copy-selection-chip hidden";
+  chip.textContent = "Copy selection";
+  chip.title = "Copy the highlighted verses (or the whole chapter if none are selected)";
+  chip.addEventListener("click", copySelectedVerses);
+  container.appendChild(chip);
 }
 
 let serverState = null;
@@ -994,7 +1013,7 @@ async function startApp() {
   bindKeyboardShortcuts();
   initAiIntentBox();
   initAiInput();
-  initCopyControls();
+  initCopySelectionChip();
 
   const restored = hydrateTabsFromState(serverState ? serverState.tabs : null);
   if (!restored) {
@@ -1168,6 +1187,7 @@ let chapterRenderGeneration = 0;
 async function renderChapter() {
   const generation = ++chapterRenderGeneration;
   const container = document.getElementById("verse-container");
+  const copyChip = document.getElementById("copy-selection-chip");
   const tab = getActiveTab();
   if (!tab) return;
   const book = tab.book;
@@ -1195,6 +1215,7 @@ async function renderChapter() {
   }
 
   container.innerHTML = "";
+  if (copyChip) container.appendChild(copyChip);
 
   const chapterHeading = document.createElement("div");
   chapterHeading.className = "chapter-heading";
@@ -1455,15 +1476,18 @@ async function getChapterText() {
 
 function updateSendButtonState() {
   // Keep the Review tab's "Use Selected Verses" button in sync with the
-  // Bible's click-to-highlight selection (per-tab selectedVerses set).
+  // Bible's click-to-highlight selection (per-tab selectedVerses set),
+  // and mirror the same state onto the copy-selection chip.
   const btn = document.getElementById("review-use-selection-btn");
-  if (!btn) return;
   const tab = getActiveTab();
   const has = !!(tab && tab.selectedVerses && tab.selectedVerses.size > 0);
-  btn.disabled = !has;
-  btn.title = has
-    ? "Fill the review form from the highlighted verses"
-    : "Click verses in the Bible to highlight them first (Shift-click selects a range)";
+  if (btn) {
+    btn.disabled = !has;
+    btn.title = has
+      ? "Fill the review form from the highlighted verses"
+      : "Click verses in the Bible to highlight them first (Shift-click selects a range)";
+  }
+  updateCopyChipVisibility();
 }
 
 function buildVerseRangeString(verseSet) {
@@ -2212,7 +2236,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=19")
+    navigator.serviceWorker.register("sw.js?v=20")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })
@@ -2259,6 +2283,7 @@ function switchMode(mode) {
     prayerEditor.classList.add("hidden");
     tabBar.classList.remove("hidden");
     renderTabBar();
+    updateCopyChipVisibility();
   }
 }
 

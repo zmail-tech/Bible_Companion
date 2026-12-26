@@ -6,7 +6,7 @@
   <meta name="description" content="Bible Companion - A lightweight Bible reader with AI commentary">
   <meta name="theme-color" content="#1a1a2e">
   <title>Bible Companion</title>
-  <link rel="stylesheet" href="css/app.css?v=19">
+  <link rel="stylesheet" href="css/app.css?v=20">
   <link rel="manifest" href="manifest.json?t=2">
 </head>
 <body>
@@ -37,21 +37,23 @@
     </header>
 
     <main id="main-content">
-      <div id="mode-tabs" class="mode-tabs">
-        <button id="mode-bible-tab" class="mode-tab active" aria-label="Bible Reader">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
-          </svg>
-          <span>Bible</span>
-        </button>
-        <button id="mode-prayer-tab" class="mode-tab" aria-label="Prayer Companion">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 4-6.4 3.2 0-.5 3.4 3 3.4"/><path d="M12 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
-          </svg>
-          <span>Prayer</span>
-        </button>
+      <div id="tab-bar">
+        <div id="mode-tabs" class="mode-tabs">
+          <button id="mode-bible-tab" class="mode-tab active" aria-label="Bible Reader">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+            </svg>
+            <span>Bible</span>
+          </button>
+          <button id="mode-prayer-tab" class="mode-tab" aria-label="Prayer Companion">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 4-6.4 3.2 0-.5 3.4 3 3.4"/><path d="M12 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+            </svg>
+            <span>Prayer</span>
+          </button>
+        </div>
+        <div id="tab-bar-items"></div>
       </div>
-      <div id="tab-bar"></div>
       <div id="split-container">
         <section id="bible-reader">
           <nav id="navigation-bar">
@@ -80,17 +82,6 @@
                   </svg>
                 </button>
               </div>
-            </div>
-            <div id="copy-controls" class="copy-controls">
-              <label class="copy-checkbox-label">
-                <input type="checkbox" id="copy-include-version" />
-                BSB
-              </label>
-              <label class="copy-checkbox-label">
-                <input type="checkbox" id="copy-include-reference" />
-                Reference
-              </label>
-              <button id="copy-text-btn" class="btn-copy" title="Copy verse text">Copy</button>
             </div>
           </nav>
           <div id="verse-container"></div>
@@ -345,6 +336,17 @@
                 <input type="text" id="email-subject-input" placeholder="Prayer List">
                 <small class="form-hint">Subject line used when sending prayer list via email.</small>
               </div>
+              <div class="settings-section-header">
+                <span>Copy</span>
+              </div>
+              <label class="settings-check-row" for="copy-include-version">
+                <input type="checkbox" id="copy-include-version">
+                <span>Append "BSB" version when copying Bible text</span>
+              </label>
+              <label class="settings-check-row" for="copy-include-reference">
+                <input type="checkbox" id="copy-include-reference">
+                <span>Append verse reference when copying Bible text</span>
+              </label>
                <div class="bsb-acknowledgement">
                  <h3>Berean Standard Bible (BSB)</h3>
                  <p>This application uses the Berean Standard Bible translation, a modern accurate English Bible translation produced by BSB Publishing. The BSB text is dedicated to the public domain under the <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0 Universal</a> license.</p>
@@ -627,8 +629,8 @@
     </div>
   </div>
 
-  <script type="module" src="js/settings.js?v=19"></script>
-  <script type="module" src="js/bible.js?v=19"></script>
-  <script type="module" src="js/app.js?v=19"></script>
+  <script type="module" src="js/settings.js?v=20"></script>
+  <script type="module" src="js/bible.js?v=20"></script>
+  <script type="module" src="js/app.js?v=20"></script>
 </body>
 </html>
