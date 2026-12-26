@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js?v=19";
+import * as api from "./api.js?v=25";
 
 const DEFAULT_SETTINGS = {
   providers: [],
@@ -12,7 +12,9 @@ const DEFAULT_SETTINGS = {
   emailSubject: "Prayer List",
   commentaryModel: null,
   commentaryVerbosity: "normal",
-  thinkingEffort: "medium"
+  thinkingEffort: "medium",
+  copyIncludeVersion: false,
+  copyIncludeReference: false
 };
 
 const THINKING_EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -78,7 +80,10 @@ function migrateModelsToSettings(data) {
 }
 
 function isNewFormat(data) {
-  return data && Array.isArray(data.providers) && data.providers.length > 0;
+  // A providers array (even empty) marks the new shape: a fresh account that
+  // hasn't added a provider yet stores providers: [], and requiring length > 0
+  // made migrateOldSettings discard its whole settings blob.
+  return data && Array.isArray(data.providers);
 }
 
 function hasNewModelFields(data) {
@@ -106,6 +111,8 @@ window.loadSettings = function(s) {
   }
   settings = s ? normalizeProviderEndpoints(s) : JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   settings.thinkingEffort = normalizeThinkingEffort(settings.thinkingEffort);
+  settings.copyIncludeVersion = !!settings.copyIncludeVersion;
+  settings.copyIncludeReference = !!settings.copyIncludeReference;
   window.settings = settings;
 };
 
@@ -186,6 +193,24 @@ export function setThinkingEffort(value, persist = true) {
   settings.thinkingEffort = normalizeThinkingEffort(value);
   // The header is a session-only control; the Settings pane persists by default.
   if (persist) persistSettings();
+}
+
+// Copy suffix prefs (Settings > General > Copy), consumed by copySelectedVerses.
+export function getCopySettings() {
+  return {
+    copyIncludeVersion: !!settings.copyIncludeVersion,
+    copyIncludeReference: !!settings.copyIncludeReference
+  };
+}
+
+export function setCopyIncludeVersion(value) {
+  settings.copyIncludeVersion = !!value;
+  persistSettings();
+}
+
+export function setCopyIncludeReference(value) {
+  settings.copyIncludeReference = !!value;
+  persistSettings();
 }
 
 function persistSettings() {
@@ -388,6 +413,8 @@ function initSettingsModal() {
   const commentarySelect = document.getElementById("commentary-model-select");
   const thinkingEffortSelect = document.getElementById("thinking-effort-select");
   const refreshAllBtn = document.getElementById("refresh-all-models-btn");
+  const copyVersionInput = document.getElementById("copy-include-version");
+  const copyReferenceInput = document.getElementById("copy-include-reference");
 
   function renderSettingsSidebar() {
     const navItems = modal.querySelectorAll(".settings-nav-item");
@@ -480,6 +507,8 @@ function initSettingsModal() {
     prayerSignatureInput.value = getPrayerSignature();
     if (emailGreetingInput) emailGreetingInput.value = getEmailGreeting();
     if (emailSubjectInput) emailSubjectInput.value = getEmailSubject();
+    if (copyVersionInput) copyVersionInput.checked = !!settings.copyIncludeVersion;
+    if (copyReferenceInput) copyReferenceInput.checked = !!settings.copyIncludeReference;
     updateDeleteButtonState();
     switchSettingsPane("general");
     modal.classList.add("active");
@@ -526,6 +555,18 @@ function initSettingsModal() {
     thinkingEffortSelect.addEventListener("change", () => {
       setThinkingEffort(thinkingEffortSelect.value);
       if (window.updateProviderStatus) window.updateProviderStatus();
+    });
+  }
+
+  if (copyVersionInput) {
+    copyVersionInput.addEventListener("change", () => {
+      setCopyIncludeVersion(copyVersionInput.checked);
+    });
+  }
+
+  if (copyReferenceInput) {
+    copyReferenceInput.addEventListener("change", () => {
+      setCopyIncludeReference(copyReferenceInput.checked);
     });
   }
 
@@ -583,6 +624,8 @@ function initSettingsModal() {
     if (prayerSignatureInput) prayerSignatureInput.value = getPrayerSignature();
     if (emailGreetingInput) emailGreetingInput.value = getEmailGreeting();
     if (emailSubjectInput) emailSubjectInput.value = getEmailSubject();
+    if (copyVersionInput) copyVersionInput.checked = !!settings.copyIncludeVersion;
+    if (copyReferenceInput) copyReferenceInput.checked = !!settings.copyIncludeReference;
     populateModelDropdowns();
     if (window.updateProviderStatus) window.updateProviderStatus();
     setStatus("Settings reset to defaults.", "success");

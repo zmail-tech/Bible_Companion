@@ -99,6 +99,7 @@ body {
   color: var(--text-primary);
   line-height: 1.6;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
   background-image:
     repeating-linear-gradient(
@@ -114,6 +115,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 /* --- Header --- */
@@ -233,12 +235,20 @@ header#app-header {
   border-bottom: none;
   flex-shrink: 0;
   padding: 0 2px;
-  overflow-x: auto;
-  overflow-y: hidden;
   min-height: 34px;
 }
 
-#tab-bar::-webkit-scrollbar {
+/* Scrollable passage-tab strip; the mode tabs to its left stay put. */
+#tab-bar-items {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+#tab-bar-items::-webkit-scrollbar {
   height: 0;
 }
 
@@ -372,9 +382,8 @@ header#app-header {
 #mode-tabs {
   display: flex;
   align-items: stretch;
-  justify-content: center;
+  justify-content: flex-start;
   background: var(--parchment);
-  border-bottom: 2px solid var(--border-dark);
   flex-shrink: 0;
   padding: 0;
   position: relative;
@@ -673,60 +682,38 @@ header#app-header {
 
 /* --- Copy Controls --- */
 
-.copy-controls {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.copy-checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.7rem;
-  font-weight: 700;
-  font-family: "Times New Roman", Times, Georgia, serif;
-  color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.copy-checkbox-label input[type="checkbox"] {
-  accent-color: var(--burgundy);
-  cursor: pointer;
-  width: 0.85rem;
-  height: 0.85rem;
-  margin: 0;
-}
-
-.btn-copy {
-  background: var(--parchment-dark);
-  border-top: 2px solid var(--bevel-light);
-  border-left: 2px solid var(--bevel-light);
-  border-bottom: 2px solid var(--bevel-dark);
-  border-right: 2px solid var(--bevel-dark);
-  color: var(--text-primary);
-  padding: 0.2rem 0.6rem;
-  font-size: 0.7rem;
+/* Sticky "Copy selection" chip inside #verse-container (the scroll
+   container). Hidden until the active tab has a verse selection. */
+.copy-selection-chip {
+  display: block;
+  width: fit-content;
+  position: sticky;
+  top: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.3rem 0.8rem;
+  background: var(--navy);
+  color: #fff;
+  border: 2px solid var(--gold);
+  border-radius: 999px;
+  font-size: 0.8rem;
   font-weight: 700;
   font-family: "Times New Roman", Times, Georgia, serif;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+  z-index: 5;
   transition: background 0.15s, color 0.15s;
 }
 
-.btn-copy:hover {
+.copy-selection-chip:hover {
   background: var(--gold-light);
   color: var(--navy);
 }
 
-.btn-copy:active {
-  border-top: 2px solid var(--bevel-dark);
-  border-left: 2px solid var(--bevel-dark);
-  border-bottom: 2px solid var(--bevel-light);
-  border-right: 2px solid var(--bevel-light);
+[data-theme="modern"] .copy-selection-chip {
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  border-radius: 999px;
+  border-width: 1px;
 }
 
 /* --- Verse Container --- */
@@ -944,6 +931,10 @@ header#app-header {
   padding: 0.1em 0;
   cursor: pointer;
   line-height: 1.8;
+  /* Keep long-press selection gestures from triggering text selection
+     or the iOS touch callout. */
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
 }
 
 .verse:hover {
@@ -1088,6 +1079,12 @@ header#app-header {
 .ai-collapse-btn:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.12);
+}
+
+/* The icon-only collapse button carries its text label only on phones,
+   where the rotated chevrons alone are not readable (see <=768px query). */
+#ai-collapse-label {
+  display: none;
 }
 
 #ai-header {
@@ -1986,20 +1983,6 @@ header#app-header {
   border-bottom: 1px solid var(--border-dark);
   border-right: 1px solid var(--border-dark);
   border-radius: 8px;
-}
-
-[data-theme="modern"] .copy-checkbox-label,
-[data-theme="modern"] .btn-copy {
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-[data-theme="modern"] .btn-copy {
-  border: 1px solid var(--border-light);
-  border-radius: 6px;
-}
-
-[data-theme="modern"] .btn-copy:active {
-  border: 1px solid var(--border-dark);
 }
 
 [data-theme="modern"] .nav-group select {
@@ -3223,8 +3206,32 @@ header#app-header {
     min-height: 30px;
   }
 
+  header#app-header {
+    padding: 0.35rem 0.6rem;
+  }
+
+  #app-header h1 {
+    display: none;
+  }
+
+  #header-model-select,
+  #header-thinking-select {
+    padding: 0.15rem 0.25rem;
+    font-size: 0.7rem;
+    max-width: 150px;
+  }
+
+  .header-controls {
+    gap: 0.2rem;
+  }
+
+  .mode-tab {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.75rem;
+  }
+
   .tab-item {
-    padding: 0.25rem 0.5rem;
+    padding: 0.2rem 0.45rem;
     font-size: 0.75rem;
   }
 
@@ -3263,14 +3270,6 @@ header#app-header {
     min-width: 100px;
   }
 
-  .copy-controls {
-    width: 100%;
-    justify-content: center;
-    padding-top: 0.25rem;
-    border-top: 1px solid var(--border-light);
-    margin-top: 0.25rem;
-  }
-
   .book-column {
     width: 130px;
   }
@@ -3303,10 +3302,6 @@ header#app-header {
 
   .chapter-heading {
     font-size: 1.25rem;
-  }
-
-  #app-header h1 {
-    font-size: 1.05rem;
   }
 
   .provider-status {
@@ -3378,6 +3373,44 @@ header#app-header {
   .settings-form-actions {
     padding: 0.75rem 1rem;
   }
+
+  /* On phones the horizontal chevrons read poorly, so they are rotated to
+     act as vertical direction cues: pointing up = the pane grows toward
+     full screen, pointing down = it tucks away. rotate(90deg) turns the
+     left-pointing "<<" upward and the right-pointing ">>" downward. */
+  #bible-collapse-btn svg,
+  #ai-collapse-btn svg,
+  #bible-expand-btn svg,
+  #ai-expand-btn svg {
+    transform: rotate(90deg);
+  }
+
+  #ai-collapse-label {
+    display: inline;
+  }
+
+  /* Phone panel-header controls are the only way to hide/show either pane,
+     so they need touch-friendly sizes and a toolbar-styled header. */
+  #ai-header {
+    border-bottom-width: 3px;
+  }
+
+  #ai-header .ai-collapse-btn,
+  #ai-header .ai-expand-btn {
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.85rem;
+  }
+
+  /* With the panel collapsed this button is the only way back, so on phones
+     it gets a prominent bordered treatment. */
+  #ai-intent-box .ai-expand-btn {
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.85rem;
+    border: 1px solid var(--gold);
+    background: var(--parchment-dark);
+  }
   }
 
 .bible-source-note {
@@ -3437,14 +3470,6 @@ header#app-header {
 }
 
 @media (max-width: 480px) {
-  .provider-status {
-    display: none;
-  }
-
-  #app-header h1 {
-    font-size: 0.95rem;
-  }
-
   .nav-group select {
     min-width: 85px;
     font-size: 0.8rem;
