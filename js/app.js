@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=34";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=34";
-import * as api from "./api.js?v=34";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=35";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=35";
+import * as api from "./api.js?v=35";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -2615,10 +2615,10 @@ function initRichEditor(textarea, onChange) {
   sizeSelect.className = "rich-editor-select rich-editor-font-size";
   sizeSelect.setAttribute("aria-label", "Font size");
   sizeSelect.dataset.command = "fontSize";
-  for (let size = 1; size <= 7; size++) {
+  for (const size of [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36]) {
     const option = document.createElement("option");
     option.value = String(size);
-    option.textContent = String(size);
+    option.textContent = size + "pt";
     sizeSelect.appendChild(option);
   }
   sizeSelect.selectedIndex = -1;
@@ -2630,7 +2630,10 @@ function initRichEditor(textarea, onChange) {
     }
   });
   sizeSelect.addEventListener("change", () => {
-    runCommand("fontSize", sizeSelect.value);
+    // styleWithCSS makes fontSize accept a CSS size ("18pt") and emit
+    // <span style="font-size: 18pt"> instead of the legacy 1-7 <font> scale.
+    document.execCommand("styleWithCSS", false, true);
+    runCommand("fontSize", sizeSelect.value + "pt");
     sizeSelect.selectedIndex = -1;
   });
   toolbar.appendChild(sizeSelect);
@@ -2918,7 +2921,7 @@ function loadEditorContent(editor, saved) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=34")
+    navigator.serviceWorker.register("sw.js?v=35")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })
