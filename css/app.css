@@ -3227,8 +3227,12 @@ header#app-header {
 
 @media (max-width: 768px) {
   /* Let only vertical scrolls be claimed by the browser; horizontal
-     movements stay as pointermove events so the pane swipe works. */
-  #main-content {
+     movements stay as pointermove events so the pane swipe works.
+     Set on the scroll containers themselves, since touch-action is
+     computed from the target up to the nearest scrolling ancestor. */
+  #main-content,
+  #verse-container,
+  #ai-response {
     touch-action: pan-y;
   }
 
