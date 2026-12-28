@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=25";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=25";
-import * as api from "./api.js?v=25";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=26";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=26";
+import * as api from "./api.js?v=26";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -571,6 +571,78 @@ function initBibleCollapse() {
   setBibleCollapsed(isBibleCollapsed());
 }
 
+function initPaneSwipe() {
+  const mainContent = document.getElementById("main-content");
+  if (!mainContent) return;
+
+  const mobileQuery = window.matchMedia("(max-width: 768px)");
+  const controller = new AbortController();
+  const listenerOptions = { signal: controller.signal, passive: true };
+  let gesture = null;
+
+  const isInteractiveTarget = (target) => {
+    return target instanceof Element &&
+      target.closest("button, select, textarea, input, #ai-intent-dropdown");
+  };
+
+  const clearGesture = () => {
+    gesture = null;
+  };
+
+  const handleGesture = (event) => {
+    if (!gesture || event.pointerId !== gesture.id || event.pointerType !== "touch") return;
+
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    // Do not interfere with a vertical scroll of the verse or response pane.
+    if (absY > 10 && absY > absX) {
+      clearGesture();
+      return;
+    }
+    if (absX <= 40 || absX <= 1.5 * absY) return;
+
+    const openPanel = dx > 0;
+    clearGesture();
+    // On mobile these existing states select the full panel or full Bible.
+    // Using the setters keeps persistence and Show/Hide buttons synchronized.
+    if (openPanel) {
+      setBibleCollapsed(true);
+    } else {
+      setAiPanelCollapsed(true);
+    }
+  };
+
+  const onPointerDown = (event) => {
+    if (event.pointerType !== "touch" || !mobileQuery.matches || isInteractiveTarget(event.target)) return;
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+
+  const onPointerUp = (event) => {
+    if (gesture && event.pointerId === gesture.id) handleGesture(event);
+    clearGesture();
+  };
+
+  const onPointerCancel = (event) => {
+    if (gesture && event.pointerId === gesture.id) clearGesture();
+  };
+
+  const cleanup = () => {
+    controller.abort();
+    window.removeEventListener("pagehide", cleanup);
+    window.removeEventListener("beforeunload", cleanup);
+  };
+
+  mainContent.addEventListener("pointerdown", onPointerDown, listenerOptions);
+  mainContent.addEventListener("pointermove", handleGesture, listenerOptions);
+  mainContent.addEventListener("pointerup", onPointerUp, listenerOptions);
+  mainContent.addEventListener("pointercancel", onPointerCancel, listenerOptions);
+  window.addEventListener("pagehide", cleanup);
+  window.addEventListener("beforeunload", cleanup);
+}
+
 /* --- Sidebar tabs: AI Commentary (default), Review, Notes --- */
 
 const SIDEBAR_TABS = {
@@ -941,19 +1013,39 @@ const IntentDescriptions = {
 
 function initAiIntentBox() {
   const grid = document.getElementById("ai-intent-grid");
-  if (!grid) return;
-  grid.innerHTML = "";
+  const select = document.getElementById("ai-intent-dropdown");
+  if (!grid && !select) return;
+
+  if (grid) grid.innerHTML = "";
+  if (select) select.innerHTML = "";
+
   for (const [key, label] of Object.entries(IntentLabels)) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ai-intent-btn";
-    btn.dataset.intent = key;
-    btn.innerHTML = `${IntentIcons[key] || ""}<span>${label}</span>`;
-    btn.title = IntentDescriptions[key] || "";
-    btn.addEventListener("click", () => {
-      sendToAIWithIntent(key);
+    if (grid) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ai-intent-btn";
+      btn.dataset.intent = key;
+      btn.innerHTML = `${IntentIcons[key] || ""}<span>${label}</span>`;
+      btn.title = IntentDescriptions[key] || "";
+      btn.addEventListener("click", () => {
+        sendToAIWithIntent(key);
+      });
+      grid.appendChild(btn);
+    }
+
+    if (select) {
+      const option = document.createElement("option");
+      option.value = key;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+  }
+
+  if (select) {
+    select.value = DEFAULT_INTENT;
+    select.addEventListener("change", () => {
+      sendToAIWithIntent(select.value);
     });
-    grid.appendChild(btn);
   }
 
   const radios = document.querySelectorAll('.ai-verbosity-row input[name="verbosity"]');
@@ -976,9 +1068,13 @@ function setIntentButtonsLoading(loading) {
       btn.classList.remove("loading");
     }
   });
+  const select = document.getElementById("ai-intent-dropdown");
+  if (select) select.disabled = loading;
 }
 
 function setIntentButtonLoading(btn, loading) {
+  const select = document.getElementById("ai-intent-dropdown");
+  if (select) select.disabled = loading;
   if (!btn) return;
   btn.disabled = loading;
   if (loading) {
@@ -1005,6 +1101,7 @@ async function startApp() {
   initSplitter();
   initAiPanelCollapse();
   initBibleCollapse();
+  initPaneSwipe();
   initSidebarTabs();
   updateProviderStatus();
   initModelSwitcher();
@@ -2320,7 +2417,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=25")
+    navigator.serviceWorker.register("sw.js?v=26")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })

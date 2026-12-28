@@ -1038,6 +1038,8 @@ header#app-header {
 /* Commentary commands are pointless while the panel is collapsed;
    the "Show panel" button in the intent header brings everything back */
 #split-container.ai-collapsed .ai-intent-grid,
+#split-container.ai-collapsed .ai-intent-dropdown-label,
+#split-container.ai-collapsed .ai-intent-dropdown,
 #split-container.ai-collapsed .ai-verbosity-row {
   display: none;
 }
@@ -2911,6 +2913,35 @@ header#app-header {
   gap: 0.35rem;
 }
 
+.ai-intent-dropdown-label,
+.ai-intent-dropdown {
+  display: none;
+}
+
+.ai-intent-dropdown {
+  width: 100%;
+  background: var(--bible-bg);
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-bottom: 2px solid var(--bevel-light);
+  border-right: 2px solid var(--bevel-light);
+  color: var(--text-primary);
+  padding: 0.4rem 0.5rem;
+  font-size: 0.8rem;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  cursor: pointer;
+}
+
+.ai-intent-dropdown-label {
+  margin-bottom: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  font-weight: 700;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
 .ai-intent-btn {
   display: inline-flex;
   align-items: center;
@@ -2990,7 +3021,8 @@ header#app-header {
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-[data-theme="modern"] .ai-intent-btn {
+[data-theme="modern"] .ai-intent-btn,
+[data-theme="modern"] .ai-intent-dropdown {
   border: 1px solid var(--border-light);
   border-radius: 6px;
 }
@@ -3275,7 +3307,16 @@ header#app-header {
   }
 
   .ai-intent-grid {
-    grid-template-columns: repeat(3, 1fr);
+    display: none;
+  }
+
+  .ai-intent-dropdown-label {
+    display: block;
+  }
+
+  .ai-intent-dropdown {
+    display: block;
+    min-height: 44px;
   }
 
   .ai-intent-btn {
