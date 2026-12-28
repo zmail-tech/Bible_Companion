@@ -6,7 +6,7 @@
   <meta name="description" content="Bible Companion - A lightweight Bible reader with AI commentary">
   <meta name="theme-color" content="#1a1a2e">
   <title>Bible Companion</title>
-  <link rel="stylesheet" href="css/app.css?v=31">
+  <link rel="stylesheet" href="css/app.css?v=35">
   <link rel="manifest" href="manifest.json?t=2">
 </head>
 <body>
@@ -116,7 +116,6 @@
 
         <section id="prayer-editor" class="prayer-editor hidden">
           <div id="prayer-toolbar">
-            <span class="prayer-toolbar-hint">Supported: # headings, **bold**, *italic*, - bullets, `code`, ```code blocks```\</span>
             <button id="enhance-prayer-btn" class="btn-secondary enhance-btn" title="Enhance with AI">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 3v1m0 16v1m-9-9h1m16 0h1m-2.636-6.364l-.707.707M6.343 17.657l-.707.707M18.364 18.364l-.707-.707M6.343 6.343l-.707-.707"/>
@@ -132,14 +131,7 @@
               Undo
             </button>
           </div>
-          <div id="prayer-split-container" class="prayer-split-container">
-            <textarea id="prayer-textarea" class="prayer-textarea" placeholder="Write your prayer list here..."></textarea>
-            <div id="prayer-splitter" class="prayer-splitter"></div>
-            <div class="prayer-preview-container">
-              <h3 class="prayer-preview-title">Preview</h3>
-              <div id="prayer-preview" class="prayer-preview"></div>
-            </div>
-          </div>
+          <textarea id="prayer-textarea" placeholder="Write your prayer list here..."></textarea>
           <div class="prayer-footer">
             <div id="prayer-signature" class="prayer-signature">— Bible Companion</div>
             <button id="prayer-copy-btn" class="btn-secondary" title="Copy prayer text">
@@ -254,7 +246,6 @@
           </section>
           <section id="notes-panel" class="notes-panel hidden">
             <div id="notes-toolbar">
-              <span class="notes-toolbar-hint">Supported: # headings, **bold**, *italic*, - bullets, `code`, ```code blocks```</span>
               <div class="notes-toolbar-actions">
                 <button id="enhance-notes-btn" class="btn-secondary enhance-btn" title="Enhance with AI">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -270,15 +261,9 @@
                   </svg>
                   Undo
                 </button>
-                <button id="preview-notes-btn" class="btn-secondary enhance-btn" title="Preview formatted note">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-                  </svg>
-                  Preview
-                </button>
               </div>
             </div>
-            <textarea id="notes-textarea" class="notes-textarea" placeholder="Write your notes here..."></textarea>
+            <textarea id="notes-textarea" placeholder="Write your notes here..."></textarea>
             <div class="notes-footer">
               <span id="notes-status" class="notes-status"></span>
               <button id="notes-save-btn" class="btn-secondary" title="Save note">Save</button>
@@ -289,7 +274,7 @@
                 </svg>
                 Copy
               </button>
-              <button id="notes-export-btn" class="btn-secondary" title="Export note as .md file">
+              <button id="notes-export-btn" class="btn-secondary" title="Export note as .html file">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
@@ -591,22 +576,6 @@
     </div>
   </div>
 
-  <div id="notes-preview-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="notes-preview-title">
-    <div class="modal-overlay notes-preview-overlay"></div>
-    <div class="modal-content notes-preview-content">
-      <div class="modal-header">
-        <h2 id="notes-preview-title">Note Preview</h2>
-        <button id="close-notes-preview" class="icon-btn" aria-label="Close preview">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-      <div id="notes-preview-body" class="notes-preview-body"></div>
-    </div>
-  </div>
-
   <div id="toast-notification" class="toast-notification"></div>
 
   <div id="login-overlay" class="login-overlay">
@@ -642,8 +611,8 @@
     </div>
   </div>
 
-  <script type="module" src="js/settings.js?v=31"></script>
-  <script type="module" src="js/bible.js?v=31"></script>
-  <script type="module" src="js/app.js?v=31"></script>
+  <script type="module" src="js/settings.js?v=35"></script>
+  <script type="module" src="js/bible.js?v=35"></script>
+  <script type="module" src="js/app.js?v=35"></script>
 </body>
 </html>
