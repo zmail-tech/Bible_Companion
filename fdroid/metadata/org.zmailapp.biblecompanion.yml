@@ -22,6 +22,15 @@ Builds:
       - npx cap sync
       - cd android && ./gradlew assembleDebug
     output: android/app/build/outputs/apk/debug/app-debug.apk
+  - versionName: '1.1.0'
+    versionCode: 2
+    commit: c3ee6cf35354dba739349f014a7be5d3db6edc66
+    subdir: android
+    build:
+      - npm install
+      - npx cap sync
+      - cd android && ./gradlew assembleDebug
+    output: android/app/build/outputs/apk/debug/app-debug.apk
 
 ArchivePolicy: 0
 AutoUpdateMode: None

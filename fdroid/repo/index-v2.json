@@ -14,7 +14,7 @@
       }
     },
     "address": "http://192.168.1.229:7779/repo",
-    "timestamp": 1798477512000,
+    "timestamp": 1798479256000,
     "categories": {
       "Ebook Reader": {
         "name": {
@@ -34,7 +34,7 @@
           "Ebook Reader"
         ],
         "issueTracker": "https://github.com/zmail-tech/Bible_Companion/issues",
-        "lastUpdated": 1798477432000,
+        "lastUpdated": 1798479246000,
         "license": "MIT",
         "sourceCode": "https://github.com/zmail-tech/Bible_Companion",
         "webSite": "https://github.com/zmail-tech/Bible_Companion",
@@ -50,7 +50,7 @@
         },
         "icon": {
           "en-US": {
-            "name": "/icons/org.zmailapp.biblecompanion.1.png",
+            "name": "/icons/org.zmailapp.biblecompanion.2.png",
             "sha256": "c0b981f2ff48f8bee33c10d99b52a8e2daeefed8be7f08179cd3ffc0108abffe",
             "size": 1795
           }
@@ -58,6 +58,35 @@
         "preferredSigner": "a0bd24d48a5ce5eea28a2d109061fd1c9f8ff764d701b1ac65f22da0ef79594c"
       },
       "versions": {
+        "41eea33b024b5712b458ce77a799e01ca2749b2f3c9fdeb3b2969af5620d97ba": {
+          "added": 1798479246000,
+          "file": {
+            "name": "/org.zmailapp.biblecompanion_2.apk",
+            "sha256": "41eea33b024b5712b458ce77a799e01ca2749b2f3c9fdeb3b2969af5620d97ba",
+            "size": 4429671
+          },
+          "manifest": {
+            "versionName": "1.1.0",
+            "versionCode": 2,
+            "usesSdk": {
+              "minSdkVersion": 22,
+              "targetSdkVersion": 34
+            },
+            "signer": {
+              "sha256": [
+                "a0bd24d48a5ce5eea28a2d109061fd1c9f8ff764d701b1ac65f22da0ef79594c"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "org.zmailapp.biblecompanion.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
         "5ea2aeb260fb03d2c06bae0951067e646e8ad167621335b55e85963266fdc85a": {
           "added": 1798477432000,
           "file": {
