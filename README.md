@@ -1,116 +1,199 @@
 # Bible Companion
 
-A lightweight, installable Bible reader with AI-powered commentary and a Prayer Companion mode for Markdown prayer lists. Built for focused study with a clean, themeable web interface. Settings, API keys, and generated prayer text are stored in plain text in `localStorage` for local-only personal use.
+Bible Companion is a server-driven, multi-user Bible reader with AI commentary,
+review quizzes, notes, and Prayer Companion. The web app is an installable PWA;
+Android support and a custom F-Droid repository are included.
 
-This version runs entirely in the browser. Server-side dependencies, SQLite persistence, and authentication layers have been removed, so the app relies on local storage and optional OpenAI-compatible API endpoints for AI features.
+The reader uses BSB with Strong's numbers. Accounts, settings, notes, prayer
+lists, and reading tabs are persisted in PostgreSQL.
 
-## Current Status
+## Features
 
-- **Production-ready PWA** — Fully client-side progressive web app with offline Bible text available after installation.
-- **BSB Bible Reader** — Full Berean Standard Bible text with Strong's number annotations and chapter navigation.
-- **AI Commentary with Multiple Intents** — Eight built-in intent types: Commentary, Cross-References, Historical Context, Word Study, Application, Discussion Questions, Summary, and Cross-Commentary (comparing theologians).
-- **Interactive Chat** — Follow-up questions on any AI response, powered by a configurable small model for context-aware suggestions.
-- **Prayer Companion** — Create and format Markdown prayer lists, enhance them with AI, copy them, save them locally, and undo AI edits.
-- **Email Distribution** — Add recipients, customize email greeting and subject, and send prayer lists via email.
-- **Multi-Provider Support** — Configure multiple OpenAI-compatible API providers (OpenAI, LiteLLM, Ollama, etc.) with separate commentary, prayer, and small models per provider.
-- **Three Themes** — Light (Classic), Dark, and Modern (Slate) themes with full theme persistence.
-- **Tabbed Bible Reading** — Folder-style tab switcher between Bible and Prayer modes; book tabs nested under Bible mode for multi-chapter study.
-- **Toast Notifications** — Status feedback for save, copy, enhancement, and error states.
+### Bible reading and study
+
+- Complete 66-book BSB text, loaded on demand from `data/books/*.json` and
+  gzip-compressed by nginx. Books are cached in the browser after loading.
+- Strong's number annotations, chapter headings, book/chapter navigation, and
+  multiple reading tabs.
+- Eight AI intents: Commentary, Reference Verses, Context & Background, Word
+  Study, Modern Application, Study Questions, Summary, and Cross-Commentary.
+- Follow-up chat on AI responses and AI-generated multiple-choice review quizzes.
+- Per-user Markdown notes with preview, copy, and export.
+- Thinking effort: Off, Minimal, Low, Medium (default), High, XHigh, or Max.
+  Requests use the top-level `reasoning_effort` field. If a provider rejects an
+  effort, the client clamps it to a supported level or omits it and retries.
+
+### Prayer Companion
+
+- Markdown prayer lists with preview, AI enhancement, and undo.
+- Named email recipients, customizable greeting/subject, copy, and `mailto:` email.
+- Prayer lists and recipients are saved to the signed-in user's account.
+
+### Accounts and AI providers
+
+- Multi-user accounts with 30-day HttpOnly cookie sessions, PBKDF2 password
+  hashing, and a 15-character password minimum; the first account is admin.
+- TOTP MFA with backup codes; active and pending TOTP secrets are Fernet-encrypted
+  in PostgreSQL using `MFA_ENCRYPTION_KEY`.
+- Login/registration rate limiting, self-service password changes, an admin
+  registration toggle, and user management under **Settings → Users**.
+- Multiple OpenAI-compatible providers (OpenAI, LiteLLM, Ollama, and others).
+  FastAPI proxies AI requests and keeps API keys on the server; the browser gets
+  only a masked key-presence flag. One selected model serves all AI features.
+
+### Interface and platforms
+
+- Light (Classic), Dark, and Modern (Slate) themes.
+- Responsive mobile layout with tap-tap range selection, long-press verse
+  toggling, a sticky copy chip, compact header, merged mode tabs, and `100dvh`
+  sizing.
+- Installable PWA. The service worker caches the app shell and fetched static/data
+  assets; authentication, account state, and AI API traffic require the server.
+- Android app with native login, instance selection, session checks, cookie
+  handoff, and Production/Test icon shortcuts.
 
 ## Architecture
 
-```
-Bible_Companion/
-├── index.html              # Main web app (PWA)
+```text
+.
+├── index.html              # Single-page web app and login/settings UI
 ├── manifest.json           # PWA manifest
-├── sw.js                   # Service worker for offline caching
-├── css/app.css             # Themeable styles (Light, Dark, Modern Slate)
+├── sw.js                   # Service worker and offline fallback
+├── css/app.css             # Themes and responsive layout
 ├── js/
-│   ├── app.js              # Main app logic, AI panel, Prayer Companion, tabs, and intents (2327 lines)
-│   ├── bible.js            # Bible navigation and verse loading (151 lines)
-│   └── settings.js         # Settings modal, providers, models, localStorage persistence (724 lines)
-├── bibles/                 # BSB source EPUB data
+│   ├── api.js              # Auth, server state, AI proxy, and admin client
+│   ├── app.js              # Reader, AI, prayer, notes, review, and mobile UI
+│   ├── bible.js            # On-demand Bible loading and navigation
+│   └── settings.js         # Server-backed settings and provider/model UI
 ├── data/
-│   └── bsb-strongs.json    # Strong's number concordance data (21 MB)
-├── bsb-data/               # BSB preprocessing pipeline and raw data
-│   ├── ATTRIBUTION.md      # Required BSB/TH-OLD attribution
-│   ├── output/             # Preprocessed Bible data
-│   └── scripts/            # Python build and conversion scripts
-└── scripts/                # Python data processing helpers
+│   ├── books/              # 66 per-book JSON files
+│   └── bsb-strongs.json    # Combined source data used by data scripts
+├── server/
+│   ├── main.py             # FastAPI auth, state, admin, and AI endpoints
+│   ├── db.py               # asyncpg pool and PostgreSQL schema
+│   ├── auth.py             # Password hashing and cookie sessions
+│   ├── mfa.py              # TOTP, backup codes, and Fernet encryption
+│   └── ratelimit.py        # Login/registration sliding-window limits
+├── android/                # Capacitor Android shell and native login
+├── fdroid/                 # Custom F-Droid repo config, metadata, and output
+├── bibles/                 # BSB source EPUB
+├── bsb-data/               # BSB preprocessing pipeline and source data
+├── scripts/                # Bible JSON build/conversion helpers
+├── nginx.conf              # Static hosting, gzip, and /api/ reverse proxy
+├── Dockerfile              # nginx web image
+└── docker-compose.yml      # web, API, and internal PostgreSQL services
 ```
 
-## Storage
+nginx serves the static app and proxies `/api/` to FastAPI. FastAPI uses asyncpg
+for per-user state and provider credentials; only the web service is published
+to the host in the supplied Compose file.
 
-Settings (provider list, API keys, model selections, theme, prayer signature, email greeting/subject), saved prayer text, open Bible tabs, and conversation history are stored in the browser's `localStorage`. The Prayer Companion undo state is available during the current editor session.
+## Setup with Docker Compose
 
-**Warning:** No server-side encryption or authentication is applied, so plain text API keys and local prayer text are accessible locally. This application must only be used locally.
+Requirements: Docker with the Compose plugin and, for AI features, an OpenAI-compatible endpoint.
 
-## Requirements
+Create `.env` with deployment-specific values:
 
-- A modern web browser with `localStorage` and service worker support
-- An OpenAI-compatible API endpoint for AI commentary (e.g., OpenAI, LiteLLM, Ollama, any v1/chat/completions-compatible server)
+```dotenv
+POSTGRES_PASSWORD=replace-with-a-strong-password
+WEB_PORT=7777
+ALLOW_REGISTRATION=1
+MFA_ENCRYPTION_KEY=paste-a-valid-fernet-key
+```
 
-## Setup
-
-No build step required. Simply open `index.html` in a browser, or serve via any static file server:
+Generate a Fernet key without installing Python dependencies on the host:
 
 ```bash
-# Quick local server
-python3 -m http.server 8080
-# Then open http://localhost:8080
+docker run --rm --entrypoint python \
+  ghcr.io/zmail-tech/bible_companion_api:latest \
+  -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
 ```
 
-### First Run
-
-1. Click the settings gear icon in the header
-2. In the **Providers** tab, enter your API endpoint URL (e.g., `https://api.openai.com/v1/chat/completions`) and API key
-3. In the **Models** tab, select a model for Commentary (required), Prayer (optional, defaults to Commentary), and Small (optional, used for follow-up questions)
-4. Save and begin reading
-
-### Installing as PWA
-
-Most browsers offer an "Install" button in the address bar. The app installs standalone with offline Bible text available without a network connection.
-
-## Docker
-
-Run the app as a containerized static server — no local dependencies needed beyond Docker.
-
-### Docker Compose (recommended)
+Start the three services from the repository root:
 
 ```bash
-docker compose up -d
-# Open http://localhost:8080
+docker compose up -d --build
+# Open http://localhost:7777
 ```
 
-### Docker (manual)
+PostgreSQL data is stored in the `pgdata` volume. The `db` and `api` services are
+internal-only; set `WEB_PORT` to publish the web/nginx service on another port.
+For pre-built release images, use `docker compose pull && docker compose up -d`.
+
+## First run
+
+1. Open the web app and choose **Create account**. The first account becomes the
+   administrator; choose a password of at least 15 characters.
+2. Under **Settings → Account**, enable TOTP MFA if `MFA_ENCRYPTION_KEY` is set,
+   scan the QR code, and save the one-time backup codes.
+3. Under **Settings → Providers**, add an OpenAI-compatible base URL (for example,
+   `https://api.openai.com/v1`) and API key; the server appends `/chat/completions`.
+   Under **Settings → Models**, select a model and thinking effort, then save.
+4. Administrators can disable open registration and create, reset, promote, or
+   remove users under **Settings → Users**.
+
+## Deployments
+
+| Environment | Compose directory | Web port | HTTPS URL |
+| --- | --- | ---: | --- |
+| Production | `/opt/docker/bible-companion` | 7777 | `https://bible.zmailapp.org` |
+| Test | `/opt/docker/bible-companion-test` | 7778 | `https://testbible.zmailapp.org` |
+
+## Android and F-Droid
+
+Android **1.1.0** (`versionCode 2`) uses native login with Production
+(`https://bible.zmailapp.org`, default), Test (`https://testbible.zmailapp.org`),
+and custom HTTPS instances. It checks sessions, hands the session cookie to the
+WebView, and supports long-press **Open Production** / **Open Test** shortcuts.
+
+Build from the repository root (see [android/README.md](android/README.md) for
+JDK, Android SDK, and installation prerequisites):
 
 ```bash
-docker build -t bible-companion .
-docker run -d -p 8080:80 --name bible-companion bible-companion
-# Open http://localhost:8080
+cd android
+npm install
+npx cap sync
+(cd android && ./gradlew assembleDebug)
 ```
 
-### Pre-built image
+The debug APK is `android/android/app/build/outputs/apk/debug/app-debug.apk`
+relative to the repository root.
 
-A multi-platform image is automatically built and published to GitHub Container Registry when a release is created:
+The custom F-Droid repository is configured by `fdroid/config.yml`; generated
+files are in `fdroid/repo/`, with QR code `fdroid/qr-code.png`. The deployment
+serves it on port **7779**. Signing keys and passwords remain outside Git; app
+metadata is in `fdroid/metadata/org.zmailapp.biblecompanion.yml`.
 
-```bash
-docker pull ghcr.io/zmail-tech/bible_companion:latest
-docker run -d -p 8080:80 ghcr.io/zmail-tech/bible_companion:latest
-```
+## Release process
 
-## Bible Data
+1. Develop and test on the `test` branch.
+2. Tag `REL-x.y.z`, push the tag, publish a GitHub release, then merge `test`
+   into `main`.
+3. GitHub Actions builds multi-platform web and API images to
+   `ghcr.io/zmail-tech/bible_companion` and `ghcr.io/zmail-tech/bible_companion_api`.
+4. On the test deployment, then production, update the containers:
 
-This project uses the Berean Standard Bible (BSB) translated text, which is released under CC0 (Public Domain). The text is enriched with Strong's concordance numbers for original-language word lookups.
+   ```bash
+   cd /opt/docker/bible-companion-test   # or /opt/docker/bible-companion
+   docker compose pull && docker compose up -d
+   ```
 
-The `bsb-data/` directory contains a preprocessing pipeline (forked from a BSB data pipeline project) that converts BSB-USJ source data into optimized JSONL and plain-text formats.
+## Bible data
+
+The Berean Standard Bible (BSB) is CC0 1.0 with Strong's numbers. `data/books/`
+has the 66 runtime JSON files; `data/bsb-strongs.json` feeds `scripts/`. The
+`bsb-data/` pipeline converts BSB-USJ/USFM; `bibles/bsb.epub` is the source EPUB.
 
 ## License
 
-This project (original web app code) is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+Original application code is MIT-licensed; see [LICENSE](LICENSE).
 
-The BSB Bible text and preprocessing scripts carry their own licenses (CC0, CC-BY 4.0, etc.). See [ATTRIBUTION.md](bsb-data/ATTRIBUTION.md) for full details.
+BSB text and preprocessing scripts have their own licenses (CC0, CC-BY 4.0,
+CC-BY-SA 4.0, public domain, etc.). See [ATTRIBUTION.md](ATTRIBUTION.md) and
+[bsb-data/ATTRIBUTION.md](bsb-data/ATTRIBUTION.md) for terms and required credits.
 
 ## Acknowledgments
 
-See [ATTRIBUTION.md](ATTRIBUTION.md) for complete credit to all data sources and upstream contributors.
+See [ATTRIBUTION.md](ATTRIBUTION.md) for credit to BSB Publishing, Strong's
+Concordance, Treasury of Scripture Knowledge, Nave's Topical Bible, and other
+sources. AI output may contain mistakes; verify it against trusted sources.
