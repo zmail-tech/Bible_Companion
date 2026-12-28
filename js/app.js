@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=31";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=31";
-import * as api from "./api.js?v=31";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=32";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=32";
+import * as api from "./api.js?v=32";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -35,7 +35,7 @@ const INTENT_PROMPTS = {
 };
 
 const DEFAULT_INTENT = "commentary";
-const PRAYER_SYSTEM_PROMPT = `Format the input as a Markdown prayer-request list. Use ## for people/groups, ### for subgroups, * * * between sections, and bullet points starting with "Pray for...". Preserve facts exactly as given — do not invent anything.`;
+const PRAYER_SYSTEM_PROMPT = `Format the input as a simple HTML prayer-request list. Use <ul> and <ol> for lists, <h2> and <h3> for people/groups and subgroups, and <strong> and <em> for emphasis. Bullet points should start with "Pray for...". Return only HTML fragments, with no commentary. Preserve facts exactly as given — do not invent anything.`;
 
 let tabs = [];
 let activeTabId = null;
@@ -305,9 +305,7 @@ function switchToPrayerTab(tabId) {
   const tab = prayerTabs.find(t => t.id === tabId);
   if (!tab) return;
   activePrayerTabId = tab.id;
-  const textarea = document.getElementById("prayer-textarea");
-  if (textarea) textarea.value = tab.content;
-  updatePrayerPreview();
+  restorePrayerText();
   updateRecipientsButton();
   renderTabBar();
   savePrayerTabsToStorage();
@@ -371,8 +369,9 @@ function hydratePrayerTabsFromState(data) {
   const list = data && Array.isArray(data.tabs) ? data.tabs : [];
   if (list.length > 0) {
     prayerTabs = list.map(t => normalizePrayerTabRecipients({ ...t }));
-    nextPrayerTabId = data.nextPrayerTabId || (Math.max(...prayerTabs.map(t => t.id)) + 1);
-    const restoreId = data.activePrayerTabId && prayerTabs.find(t => t.id === data.activePrayerTabId) ? data.activePrayerTabId : prayerTabs[0].id;
+    nextPrayerTabId = data.nextPrayerTabId || data.nextTabId || (Math.max(...prayerTabs.map(t => t.id)) + 1);
+    const activeId = data.activePrayerTabId ?? data.activeTabId;
+    const restoreId = activeId && prayerTabs.find(t => t.id === activeId) ? activeId : prayerTabs[0].id;
     activePrayerTabId = restoreId;
     return true;
   }
@@ -2502,11 +2501,256 @@ function sanitizeHtml(html) {
   return div.innerHTML;
 }
 
+// --- Shared rich text editor ---
+
+function initRichEditor(textarea, onChange) {
+  if (!textarea) return null;
+  if (textarea.classList.contains("rich-editor")) return textarea;
+
+  const editor = document.createElement("div");
+  editor.id = textarea.id;
+  editor.className = "rich-editor";
+  editor.contentEditable = "true";
+  editor.spellcheck = true;
+  editor.dataset.placeholder = textarea.placeholder || "";
+  textarea.replaceWith(editor);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "rich-editor-toolbar";
+  toolbar.setAttribute("role", "toolbar");
+  toolbar.setAttribute("aria-label", "Text formatting");
+  editor.parentNode.insertBefore(toolbar, editor);
+
+  let savedRange = null;
+  const rememberSelection = () => {
+    const selection = window.getSelection();
+    if (selection.rangeCount > 0 && editor.contains(selection.anchorNode)) {
+      savedRange = selection.getRangeAt(0).cloneRange();
+    }
+  };
+  const restoreSelection = () => {
+    editor.focus();
+    if (!savedRange || !editor.contains(savedRange.commonAncestorContainer)) return;
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(savedRange);
+  };
+  const runCommand = (command, value = null) => {
+    rememberSelection();
+    restoreSelection();
+    document.execCommand(command, false, value);
+    rememberSelection();
+  };
+
+  const addButton = (label, command) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rich-editor-button";
+    button.textContent = label;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.dataset.command = command;
+    const run = () => runCommand(command);
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      run();
+    });
+    button.addEventListener("click", (event) => {
+      if (event.detail === 0) run();
+    });
+    toolbar.appendChild(button);
+    return button;
+  };
+  const addDivider = () => {
+    const divider = document.createElement("span");
+    divider.className = "rich-editor-divider";
+    divider.setAttribute("aria-hidden", "true");
+    toolbar.appendChild(divider);
+  };
+
+  addButton("Undo", "undo");
+  addButton("Redo", "redo");
+  addButton("Bold", "bold");
+  addButton("Italic", "italic");
+  addButton("Underline", "underline");
+  addButton("Clear formatting", "removeFormat");
+  addDivider();
+
+  const headingSelect = document.createElement("select");
+  headingSelect.className = "rich-editor-select rich-editor-heading";
+  headingSelect.setAttribute("aria-label", "Heading");
+  headingSelect.dataset.command = "formatBlock";
+  for (const [value, label] of [["<p>", "Normal"], ["<h2>", "Heading 2"], ["<h3>", "Heading 3"]]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    headingSelect.appendChild(option);
+  }
+  headingSelect.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    rememberSelection();
+    if (typeof headingSelect.showPicker === "function") {
+      try { headingSelect.showPicker(); } catch { /* Keyboard selection remains available. */ }
+    }
+  });
+  headingSelect.addEventListener("change", () => {
+    runCommand("formatBlock", headingSelect.value);
+    headingSelect.value = "<p>";
+  });
+  toolbar.appendChild(headingSelect);
+
+  addButton("Bulleted list", "insertUnorderedList");
+  addButton("Numbered list", "insertOrderedList");
+  addButton("Indent", "indent");
+  addButton("Outdent", "outdent");
+  addDivider();
+
+  const sizeSelect = document.createElement("select");
+  sizeSelect.className = "rich-editor-select rich-editor-font-size";
+  sizeSelect.setAttribute("aria-label", "Font size");
+  sizeSelect.dataset.command = "fontSize";
+  for (let size = 1; size <= 7; size++) {
+    const option = document.createElement("option");
+    option.value = String(size);
+    option.textContent = String(size);
+    sizeSelect.appendChild(option);
+  }
+  sizeSelect.selectedIndex = -1;
+  sizeSelect.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    rememberSelection();
+    if (typeof sizeSelect.showPicker === "function") {
+      try { sizeSelect.showPicker(); } catch { /* Keyboard selection remains available. */ }
+    }
+  });
+  sizeSelect.addEventListener("change", () => {
+    runCommand("fontSize", sizeSelect.value);
+    sizeSelect.selectedIndex = -1;
+  });
+  toolbar.appendChild(sizeSelect);
+
+  const colorWrap = document.createElement("span");
+  colorWrap.className = "rich-editor-color-wrap";
+  const colorButton = document.createElement("button");
+  colorButton.type = "button";
+  colorButton.className = "rich-editor-button rich-editor-color-button";
+  colorButton.textContent = "Font color";
+  colorButton.title = "Font color";
+  colorButton.setAttribute("aria-label", "Font color");
+  colorButton.setAttribute("aria-expanded", "false");
+  colorButton.dataset.command = "foreColor";
+  colorWrap.appendChild(colorButton);
+  toolbar.appendChild(colorWrap);
+
+  const palette = document.createElement("div");
+  palette.className = "rich-editor-color-palette";
+  palette.setAttribute("role", "group");
+  palette.setAttribute("aria-label", "Font color palette");
+  palette.hidden = true;
+  document.body.appendChild(palette);
+
+  const closePalette = () => {
+    palette.hidden = true;
+    colorButton.setAttribute("aria-expanded", "false");
+  };
+  const togglePalette = () => {
+    if (!palette.hidden) {
+      closePalette();
+      return;
+    }
+    const rect = colorButton.getBoundingClientRect();
+    const paletteWidth = 164;
+    palette.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - paletteWidth - 8))}px`;
+    palette.style.top = `${rect.bottom + 4}px`;
+    palette.hidden = false;
+    colorButton.setAttribute("aria-expanded", "true");
+  };
+  colorButton.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    rememberSelection();
+    togglePalette();
+  });
+  colorButton.addEventListener("click", (event) => {
+    if (event.detail === 0) togglePalette();
+  });
+
+  const colors = [
+    ["Black", "#000000"],
+    ["Burgundy", "#8b1a1a"],
+    ["Navy", "#1a2744"],
+    ["Gold", "#b8860b"],
+    ["Green", "#2d6b30"],
+    ["Gray", "#808080"]
+  ];
+  for (const [name, color] of colors) {
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = "rich-editor-color-swatch";
+    swatch.style.backgroundColor = color;
+    swatch.dataset.color = color;
+    swatch.dataset.colorName = name.toLowerCase();
+    swatch.title = name;
+    swatch.setAttribute("aria-label", `Font color: ${name}`);
+    const run = () => {
+      runCommand("foreColor", color);
+      closePalette();
+    };
+    swatch.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      run();
+    });
+    swatch.addEventListener("click", (event) => {
+      if (event.detail === 0) run();
+    });
+    palette.appendChild(swatch);
+  }
+  document.addEventListener("click", (event) => {
+    if (!palette.hidden && !colorWrap.contains(event.target) && !palette.contains(event.target)) {
+      closePalette();
+    }
+  });
+
+  editor.addEventListener("input", () => {
+    rememberSelection();
+    if (onChange) onChange(editor);
+  });
+  editor.addEventListener("keyup", rememberSelection);
+  editor.addEventListener("mouseup", rememberSelection);
+  editor.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    event.preventDefault();
+    runCommand(event.shiftKey ? "outdent" : "indent");
+  });
+  editor.addEventListener("paste", (event) => {
+    event.preventDefault();
+    const plainText = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
+    document.execCommand("insertText", false, plainText);
+  });
+
+  return editor;
+}
+
+// Returns converted HTML when legacy Markdown was migrated so callers can save it back.
+function loadEditorContent(editor, saved) {
+  const value = typeof saved === "string" ? saved : "";
+  if (!value.trim()) {
+    editor.innerHTML = "";
+    return null;
+  }
+  if (value.trim().startsWith("<")) {
+    editor.innerHTML = sanitizeHtml(value);
+    return null;
+  }
+  const html = sanitizeHtml(renderMarkdown(value));
+  editor.innerHTML = html;
+  return html;
+}
+
 // --- Service Worker ---
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=31")
+    navigator.serviceWorker.register("sw.js?v=32")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })
@@ -2558,10 +2802,10 @@ function switchMode(mode) {
 }
 
 function savePrayerText() {
-  const textarea = document.getElementById("prayer-textarea");
+  const editor = document.getElementById("prayer-textarea");
   const tab = getActivePrayerTab();
-  if (tab) {
-    tab.content = textarea.value;
+  if (editor && editor.isContentEditable && tab) {
+    tab.content = editor.innerHTML;
     savePrayerTabsToStorage();
   }
   showPrayerStatus("Saved");
@@ -2569,18 +2813,13 @@ function savePrayerText() {
 
 function restorePrayerText() {
   const tab = getActivePrayerTab();
-  const textarea = document.getElementById("prayer-textarea");
-  if (tab && textarea) {
-    textarea.value = tab.content;
+  const editor = document.getElementById("prayer-textarea");
+  if (!tab || !editor || !editor.isContentEditable) return;
+  const converted = loadEditorContent(editor, tab.content);
+  if (converted !== null) {
+    tab.content = converted;
+    savePrayerTabsToStorage();
   }
-  updatePrayerPreview();
-}
-
-function updatePrayerPreview() {
-  const textarea = document.getElementById("prayer-textarea");
-  const preview = document.getElementById("prayer-preview");
-  const text = textarea.value;
-  preview.innerHTML = text ? renderMarkdown(text) : '<p class="selection-hint">Nothing to preview yet.</p>';
 }
 
 function showPrayerStatus(msg) {
@@ -2604,34 +2843,6 @@ function showPrayerStatus(msg) {
 }
 
 /* --- Rich clipboard helpers --- */
-
-// Convert markdown to clean, readable plain text (for pasting into
-// plain-text contexts like email bodies). Strips markdown syntax but
-// keeps structure: headings as plain lines, bullets as "\u2022".
-function markdownToPlainText(text) {
-  return text
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map(line => {
-      let l = line.trimEnd();
-      if (isHorizontalRule(l)) return "\u2014".repeat(24);
-      const h = l.match(/^#{1,6}\s+(.+)$/);
-      if (h) return h[1].replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*(.+?)\*/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
-      const b = l.match(/^[\-\*\+]\s+(.+)$/);
-      if (b) return "\u2022 " + stripInlineMarkdown(b[1]);
-      return stripInlineMarkdown(l);
-    })
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-function stripInlineMarkdown(text) {
-  return text
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/\*(.+?)\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1");
-}
 
 // Legacy rich copy for non-secure contexts (e.g. http:// on a LAN host),
 // where navigator.clipboard is unavailable. Selecting a contenteditable
@@ -2695,16 +2906,15 @@ function buildEmailHtml(bodyHtml, signature, greeting) {
 }
 
 async function copyPrayerToClipboard() {
-  const textarea = document.getElementById("prayer-textarea");
-  const text = textarea.value.trim();
-  if (!text) {
+  const editor = document.getElementById("prayer-textarea");
+  const plainFromInnerText = editor ? editor.innerText.trim() : "";
+  if (!plainFromInnerText) {
     showPrayerStatus("Nothing to copy");
     return;
   }
   const signature = getPrayerSignature();
-
-  const htmlContent = buildEmailHtml(renderMarkdown(text), signature, "");
-  const plainText = markdownToPlainText(text) + "\n\n" + signature;
+  const htmlContent = buildEmailHtml(sanitizeHtml(editor.innerHTML), signature, "");
+  const plainText = plainFromInnerText + "\n\n" + signature;
 
   const ok = await richCopy(htmlContent, plainText);
   showPrayerStatus(ok ? "Copied" : "Copy failed");
@@ -2714,8 +2924,8 @@ let isEnhancingPrayer = false;
 
 async function enhancePrayerWithAI() {
   if (isEnhancingPrayer) return;
-  const textarea = document.getElementById("prayer-textarea");
-  const text = textarea.value.trim();
+  const editor = document.getElementById("prayer-textarea");
+  const text = editor.innerText.trim();
   if (!text) {
     showPrayerStatus("Nothing to enhance");
     return;
@@ -2729,7 +2939,7 @@ async function enhancePrayerWithAI() {
 
   const userPrompt = `PRAYER INPUT:\n\n${text}\n\nPRAY LIST:`;
 
-  textarea.dataset.originalText = textarea.value;
+  editor.dataset.originalHtml = editor.innerHTML;
   isEnhancingPrayer = true;
   showPrayerStatus("Enhancing with AI...");
 
@@ -2868,8 +3078,7 @@ async function enhancePrayerWithAI() {
               streamedChunks += 1;
               fullText += delta;
               if (streamedChunks % 50 === 0) {
-                textarea.value = fullText;
-                updatePrayerPreview();
+                editor.innerHTML = sanitizeHtml(stripThinkingTags(fullText));
               }
               if (streamedChunks % 100 === 0) console.log("[prayer] AI streamed", streamedChunks, "chunks");
             }
@@ -2892,8 +3101,12 @@ async function enhancePrayerWithAI() {
       }
 
       if (finalText) {
-        textarea.value = finalText;
-        updatePrayerPreview();
+        editor.innerHTML = sanitizeHtml(finalText);
+        const tab = getActivePrayerTab();
+        if (tab) {
+          tab.content = editor.innerHTML;
+          savePrayerTabsToStorage();
+        }
       } else {
         console.warn("[prayer] fullText is empty after streaming — model may have output only thinking tokens");
       }
@@ -2912,8 +3125,12 @@ async function enhancePrayerWithAI() {
           abortFinalText = stripThinkingTags(reasoningBuffer);
         }
         if (abortFinalText) {
-          textarea.value = abortFinalText;
-          updatePrayerPreview();
+          editor.innerHTML = sanitizeHtml(abortFinalText);
+          const tab = getActivePrayerTab();
+          if (tab) {
+            tab.content = editor.innerHTML;
+            savePrayerTabsToStorage();
+          }
           updateUndoButton();
           if (activeAbortReason === "Stream stalled for 30s") {
             showPrayerStatus("Streaming interrupted: no stream data for 30s. Partial result shown.");
@@ -2945,7 +3162,7 @@ async function enhancePrayerWithAI() {
         endpoint: provider.endpoint,
         contentType
       });
-      if (sawReasoningContent) {
+      if (reasoningBuffer) {
         showPrayerStatus("Model output only reasoning/thinking content. Check console for details.");
       } else {
         showPrayerStatus("Received empty response from API.");
@@ -2979,24 +3196,28 @@ async function enhancePrayerWithAI() {
 
 
 function undoPrayerEnhancement() {
-  const textarea = document.getElementById("prayer-textarea");
-  const original = textarea.dataset.originalText;
+  const editor = document.getElementById("prayer-textarea");
+  const original = editor.dataset.originalHtml;
   if (original === undefined) {
     showPrayerStatus("Nothing to undo");
     return;
   }
-  textarea.value = original;
-  delete textarea.dataset.originalText;
-  updatePrayerPreview();
+  editor.innerHTML = original;
+  delete editor.dataset.originalHtml;
+  const tab = getActivePrayerTab();
+  if (tab) {
+    tab.content = editor.innerHTML;
+    savePrayerTabsToStorage();
+  }
   updateUndoButton();
   showPrayerStatus("Reverted to original");
 }
 
 function updateUndoButton() {
-  const textarea = document.getElementById("prayer-textarea");
+  const editor = document.getElementById("prayer-textarea");
   const undoBtn = document.getElementById("undo-prayer-btn");
   if (!undoBtn) return;
-  undoBtn.disabled = textarea.dataset.originalText === undefined;
+  undoBtn.disabled = !editor || editor.dataset.originalHtml === undefined;
 }
 
 async function sendPrayerEmail() {
@@ -3006,9 +3227,9 @@ async function sendPrayerEmail() {
     return;
   }
 
-  const textarea = document.getElementById("prayer-textarea");
-  const text = textarea.value.trim();
-  if (!text) {
+  const editor = document.getElementById("prayer-textarea");
+  const plainFromInnerText = editor ? editor.innerText.trim() : "";
+  if (!plainFromInnerText) {
     showPrayerStatus("Nothing to copy");
     return;
   }
@@ -3016,11 +3237,8 @@ async function sendPrayerEmail() {
   const greeting = getEmailGreeting();
   const subject = getEmailSubject();
 
-  const bodyHtml = renderMarkdown(text)
-    .replace(/<(h[1-6])>/g, "<br><$1>")
-    .replace(/<\/(h[1-6])>/g, "</$1><br>");
-  const htmlContent = buildEmailHtml(bodyHtml, signature, greeting);
-  const plainText = (greeting ? greeting + "\n\n" : "") + markdownToPlainText(text) + "\n\n" + signature;
+  const htmlContent = buildEmailHtml(editor.innerHTML, signature, greeting);
+  const plainText = (greeting ? greeting + "\n\n" : "") + plainFromInnerText + "\n\n" + signature;
 
   try {
     const ok = await richCopy(htmlContent, plainText);
@@ -3029,7 +3247,7 @@ async function sendPrayerEmail() {
     showPrayerStatus("Copy failed");
   }
 
-  const mailtoUrl = `mailto:${encodeURIComponent(tab.recipients)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(sanitizeHtml(plainText))}`;
+  const mailtoUrl = `mailto:${encodeURIComponent(tab.recipients)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(plainText)}`;
   window.open(mailtoUrl, "_blank");
   showPrayerStatus("Prayer list copied to clipboard. Opening email...");
 }
@@ -3982,21 +4200,20 @@ function initPrayerMode() {
   if (enhanceBtn) enhanceBtn.addEventListener("click", enhancePrayerWithAI);
   if (undoBtn) undoBtn.addEventListener("click", undoPrayerEnhancement);
 
-  hydratePrayerTabsFromState(serverState ? serverState.prayerTabs : null);
-  updateRecipientsButton();
-
   let saveTimeout = null;
-  prayerTextarea.addEventListener("input", () => {
-    updatePrayerPreview();
+  const prayerEditor = initRichEditor(prayerTextarea, () => {
+    const tab = getActivePrayerTab();
+    if (tab) tab.content = prayerEditor.innerHTML;
     clearTimeout(saveTimeout);
     saveTimeout = setTimeout(() => {
       if (!isEnhancingPrayer) savePrayerText();
     }, 800);
   });
 
+  hydratePrayerTabsFromState(serverState ? (serverState.prayerTabs || serverState.prayer) : null);
+  restorePrayerText();
+  updateRecipientsButton();
   updatePrayerSignatureDisplay();
-
-  if (typeof initPrayerSplitter === "function") initPrayerSplitter();
   initRecipients();
 }
 
@@ -4221,28 +4438,33 @@ function showNotesStatus(msg) {
 }
 
 function saveNotesText() {
-  const textarea = document.getElementById("notes-textarea");
-  if (textarea) {
-    api.saveNotes(textarea.value);
+  const editor = document.getElementById("notes-textarea");
+  if (editor && editor.isContentEditable) {
+    const html = editor.innerHTML;
+    if (serverState) serverState.notes = html;
+    api.saveNotes(html);
   }
   showNotesStatus("Saved");
 }
 
 function restoreNotesText() {
-  const textarea = document.getElementById("notes-textarea");
-  if (textarea) {
-    textarea.value = (serverState && serverState.notes) || "";
+  const editor = document.getElementById("notes-textarea");
+  if (!editor || !editor.isContentEditable) return;
+  const converted = loadEditorContent(editor, (serverState && serverState.notes) || "");
+  if (converted !== null) {
+    if (serverState) serverState.notes = converted;
+    api.saveNotes(converted);
   }
 }
 
 let isEnhancingNotes = false;
 
-const NOTES_ENHANCE_SYSTEM = "You are a helpful writing assistant. Polish and enhance the user's notes — improve clarity, grammar, and flow while preserving the original meaning, facts, and structure. Return the enhanced text in Markdown format. Do not add commentary or explanations — just output the improved Markdown.";
+const NOTES_ENHANCE_SYSTEM = "You are a helpful writing assistant. Polish and enhance the user's notes — improve clarity, grammar, and flow while preserving the original meaning, facts, and structure. Return the enhanced text as simple HTML using paragraphs, headings, lists, <strong>, and <em>. Do not add commentary or explanations — just output the improved HTML.";
 
 async function enhanceNotesWithAI() {
   if (isEnhancingNotes) return;
-  const textarea = document.getElementById("notes-textarea");
-  const text = textarea.value.trim();
+  const editor = document.getElementById("notes-textarea");
+  const text = editor.innerText.trim();
   if (!text) {
     showNotesStatus("Nothing to enhance");
     return;
@@ -4254,7 +4476,7 @@ async function enhanceNotesWithAI() {
   }
   const provider = modelConfig.provider;
 
-  textarea.dataset.originalText = textarea.value;
+  editor.dataset.originalHtml = editor.innerHTML;
   isEnhancingNotes = true;
   showNotesStatus("Enhancing with AI...");
 
@@ -4338,20 +4560,26 @@ async function enhanceNotesWithAI() {
     }
 
     if (fullText) {
-      textarea.value = fullText;
+      const html = sanitizeHtml(fullText);
+      editor.innerHTML = html;
+      if (serverState) serverState.notes = html;
       const undoBtn = document.getElementById("undo-notes-btn");
       if (undoBtn) undoBtn.disabled = false;
       showNotesStatus("Enhanced");
-      api.saveNotes(fullText);
+      api.saveNotes(html);
     } else {
       showNotesStatus("AI returned no content");
     }
   } catch (e) {
     if (e.name === "AbortError") {
       if (fullText) {
-        textarea.value = fullText;
+        const html = sanitizeHtml(fullText);
+        editor.innerHTML = html;
+        if (serverState) serverState.notes = html;
+        const undoBtn = document.getElementById("undo-notes-btn");
+        if (undoBtn) undoBtn.disabled = false;
         showNotesStatus("Streaming interrupted. Partial result shown.");
-        api.saveNotes(fullText);
+        api.saveNotes(html);
       } else {
         showNotesStatus("Request aborted.");
       }
@@ -4364,89 +4592,53 @@ async function enhanceNotesWithAI() {
 }
 
 function undoNotesEnhancement() {
-  const textarea = document.getElementById("notes-textarea");
-  const original = textarea.dataset.originalText;
+  const editor = document.getElementById("notes-textarea");
+  const original = editor.dataset.originalHtml;
   if (original === undefined) {
     showNotesStatus("Nothing to undo");
     return;
   }
-  textarea.value = original;
-  delete textarea.dataset.originalText;
+  editor.innerHTML = original;
+  delete editor.dataset.originalHtml;
   const undoBtn = document.getElementById("undo-notes-btn");
   if (undoBtn) undoBtn.disabled = true;
+  if (serverState) serverState.notes = original;
   showNotesStatus("Undo");
   api.saveNotes(original);
 }
 
-function copyNotesToClipboard() {
-  const textarea = document.getElementById("notes-textarea");
-  const text = textarea.value.trim();
-  if (!text) {
+async function copyNotesToClipboard() {
+  const editor = document.getElementById("notes-textarea");
+  const plainText = editor ? editor.innerText.trim() : "";
+  if (!plainText) {
     showNotesStatus("Nothing to copy");
     return;
   }
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(
-      () => showNotesStatus("Copied to clipboard"),
-      () => fallbackCopy(text)
-    );
-  } else {
-    fallbackCopy(text);
-  }
+  const ok = await richCopy(sanitizeHtml(editor.innerHTML), plainText);
+  showNotesStatus(ok ? "Copied to clipboard" : "Copy failed");
 }
 
-function fallbackCopy(text) {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.select();
-  try {
-    document.execCommand("copy");
-    showNotesStatus("Copied to clipboard");
-  } catch (e) {
-    showNotesStatus("Copy failed");
-  } finally {
-    document.body.removeChild(ta);
-  }
-}
-
-function exportNotesAsMarkdown() {
-  const textarea = document.getElementById("notes-textarea");
-  const text = textarea.value.trim();
-  if (!text) {
+function exportNotesAsHtml() {
+  const editor = document.getElementById("notes-textarea");
+  if (!editor || !editor.innerText.trim()) {
     showNotesStatus("Nothing to export");
     return;
   }
-  const blob = new Blob([text], { type: "text/markdown" });
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Bible Notes</title></head>
+<body>${sanitizeHtml(editor.innerHTML)}</body>
+</html>`;
+  const blob = new Blob([html], { type: "text/html" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `bible-notes-${new Date().toISOString().slice(0, 10)}.md`;
+  a.download = `bible-notes-${new Date().toISOString().slice(0, 10)}.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
   showNotesStatus("Exported");
-}
-
-function openNotesPreview() {
-  const textarea = document.getElementById("notes-textarea");
-  const previewBody = document.getElementById("notes-preview-body");
-  const text = textarea.value.trim();
-  if (!text) {
-    showNotesStatus("Nothing to preview");
-    return;
-  }
-  previewBody.innerHTML = renderMarkdown(text);
-  const modal = document.getElementById("notes-preview-modal");
-  if (modal) modal.classList.add("active");
-}
-
-function closeNotesPreview() {
-  const modal = document.getElementById("notes-preview-modal");
-  if (modal) modal.classList.remove("active");
 }
 
 function initNotesMode() {
@@ -4456,39 +4648,28 @@ function initNotesMode() {
   const notesExportBtn = document.getElementById("notes-export-btn");
   const enhanceBtn = document.getElementById("enhance-notes-btn");
   const undoBtn = document.getElementById("undo-notes-btn");
-  const previewBtn = document.getElementById("preview-notes-btn");
-  const closePreviewBtn = document.getElementById("close-notes-preview");
-  const previewModal = document.getElementById("notes-preview-modal");
 
   if (notesSaveBtn) notesSaveBtn.addEventListener("click", saveNotesText);
   if (notesCopyBtn) notesCopyBtn.addEventListener("click", copyNotesToClipboard);
-  if (notesExportBtn) notesExportBtn.addEventListener("click", exportNotesAsMarkdown);
+  if (notesExportBtn) notesExportBtn.addEventListener("click", exportNotesAsHtml);
   if (enhanceBtn) enhanceBtn.addEventListener("click", enhanceNotesWithAI);
   if (undoBtn) undoBtn.addEventListener("click", undoNotesEnhancement);
-  if (previewBtn) previewBtn.addEventListener("click", openNotesPreview);
-  if (closePreviewBtn) closePreviewBtn.addEventListener("click", closeNotesPreview);
-  if (previewModal) {
-    previewModal.querySelector(".notes-preview-overlay").addEventListener("click", closeNotesPreview);
-  }
 
-  // Auto-save on input with debounce
   let saveTimeout = null;
-  if (notesTextarea) {
-    notesTextarea.addEventListener("input", () => {
-      clearTimeout(saveTimeout);
-      saveTimeout = setTimeout(() => {
-        if (!isEnhancingNotes) {
-          api.saveNotes(notesTextarea.value);
-          showNotesStatus("Auto-saved");
-        }
-      }, 800);
-    });
-  }
+  const notesEditor = initRichEditor(notesTextarea, () => {
+    if (serverState) serverState.notes = notesEditor.innerHTML;
+    clearTimeout(saveTimeout);
+    saveTimeout = setTimeout(() => {
+      if (!isEnhancingNotes) {
+        api.saveNotes(notesEditor.innerHTML);
+        showNotesStatus("Auto-saved");
+      }
+    }, 800);
+  });
+  restoreNotesText();
 }
 
 window.copyNotesToClipboard = copyNotesToClipboard;
 window.saveNotesText = saveNotesText;
-window.openNotesPreview = openNotesPreview;
-window.closeNotesPreview = closeNotesPreview;
 
 bootstrap();
