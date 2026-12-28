@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Bible Companion — Choose an instance</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #0f0f1a;
+        color: #f4ead5;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-height: 100vh;
+        margin: 0;
+        padding: 32px 20px;
+        background: #0f0f1a;
+      }
+
+      main {
+        width: min(100%, 520px);
+        margin: 0 auto;
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        color: #f2c14e;
+        font-size: clamp(2rem, 8vw, 3rem);
+        line-height: 1.1;
+      }
+
+      p {
+        margin: 0 0 28px;
+        color: #d4c5a9;
+        line-height: 1.5;
+      }
+
+      .choices {
+        display: grid;
+        gap: 16px;
+      }
+
+      button,
+      input {
+        width: 100%;
+        min-height: 56px;
+        border-radius: 10px;
+        font: inherit;
+        font-size: 1.05rem;
+      }
+
+      button {
+        min-height: 60px;
+        padding: 14px 20px;
+        border: 2px solid #f2c14e;
+        background: #f2c14e;
+        color: #0f0f1a;
+        cursor: pointer;
+        font-weight: 700;
+      }
+
+      button:hover,
+      button:focus-visible {
+        background: #ffd875;
+        outline: 3px solid #fff3c4;
+        outline-offset: 3px;
+      }
+
+      button.secondary {
+        background: #1e1e2e;
+        color: #f2c14e;
+      }
+
+      button.secondary:hover,
+      button.secondary:focus-visible {
+        background: #2a2a40;
+      }
+
+      .custom {
+        display: grid;
+        gap: 12px;
+        margin-top: 28px;
+        padding-top: 24px;
+        border-top: 1px solid #3a3a52;
+      }
+
+      label {
+        color: #d4c5a9;
+        font-weight: 600;
+      }
+
+      input {
+        padding: 12px 14px;
+        border: 2px solid #6b5b3a;
+        background: #1e1e2e;
+        color: #f4ead5;
+      }
+
+      input:focus-visible {
+        border-color: #f2c14e;
+        outline: 3px solid #fff3c4;
+        outline-offset: 2px;
+      }
+
+      #status {
+        min-height: 24px;
+        margin: 18px 0 0;
+        color: #f2c14e;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Bible Companion</h1>
+      <p>Choose the Bible instance you want to open.</p>
+
+      <div class="choices" aria-label="Bible instances">
+        <button id="production-button" type="button" data-instance-url="https://bible.zmailapp.org">
+          Production
+        </button>
+        <button id="test-button" type="button" data-instance-url="https://testbible.zmailapp.org" class="secondary">
+          Test
+        </button>
+      </div>
+
+      <form id="custom-form" class="custom">
+        <label for="custom-url">Custom HTTPS URL (optional)</label>
+        <input
+          id="custom-url"
+          name="instanceUrl"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          placeholder="https://example.com"
+        />
+        <button id="custom-go" type="submit" class="secondary">Go</button>
+      </form>
+
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="capacitor.js"></script>
+    <script>
+      (() => {
+        'use strict';
+
+        const storageKey = 'instanceUrl';
+        const capacitorExports = window.capacitorExports;
+        const capacitor = capacitorExports?.Capacitor || window.Capacitor;
+        let preferences = null;
+
+        // The native Preferences plugin is registered through Capacitor's runtime.
+        // A plain browser preview uses localStorage instead.
+        if (capacitor?.isNativePlatform() && typeof capacitorExports?.registerPlugin === 'function') {
+          preferences = capacitorExports.registerPlugin('Preferences');
+        }
+
+        const normalizeHttpsUrl = (value) => {
+          if (typeof value !== 'string' || !value.trim()) return null;
+          try {
+            const url = new URL(value.trim());
+            return url.protocol === 'https:' ? value.trim() : null;
+          } catch {
+            return null;
+          }
+        };
+
+        const getSavedInstance = async () => {
+          if (preferences) {
+            const result = await preferences.get({ key: storageKey });
+            return typeof result.value === 'string' ? result.value : null;
+          }
+          return window.localStorage.getItem(storageKey);
+        };
+
+        const saveInstance = async (value) => {
+          if (preferences) {
+            await preferences.set({ key: storageKey, value });
+          } else {
+            window.localStorage.setItem(storageKey, value);
+          }
+        };
+
+        const navigate = (value) => {
+          window.location.assign(value);
+        };
+
+        const chooseInstance = async (value) => {
+          const url = normalizeHttpsUrl(value);
+          if (!url) {
+            status.textContent = 'Enter a valid HTTPS URL.';
+            return;
+          }
+          try {
+            await saveInstance(url);
+            navigate(url);
+          } catch (error) {
+            status.textContent = `Could not save the instance: ${error.message || error}`;
+          }
+        };
+
+        const status = document.getElementById('status');
+        const customForm = document.getElementById('custom-form');
+        const customUrl = document.getElementById('custom-url');
+
+        document.getElementById('production-button').addEventListener('click', () => {
+          chooseInstance('https://bible.zmailapp.org');
+        });
+        document.getElementById('test-button').addEventListener('click', () => {
+          chooseInstance('https://testbible.zmailapp.org');
+        });
+        customForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          chooseInstance(customUrl.value);
+        });
+
+        getSavedInstance()
+          .then((saved) => {
+            const url = normalizeHttpsUrl(saved);
+            if (url) {
+              navigate(url);
+            } else if (saved) {
+              status.textContent = 'The saved instance is invalid. Choose another instance.';
+            }
+          })
+          .catch((error) => {
+            status.textContent = `Could not read the saved instance: ${error.message || error}`;
+          });
+      })();
+    </script>
+  </body>
+</html>

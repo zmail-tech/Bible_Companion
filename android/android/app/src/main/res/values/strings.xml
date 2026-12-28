@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bible Companion</string>
+    <string name="title_activity_main">Bible Companion</string>
+    <string name="package_name">org.zmailapp.biblecompanion</string>
+    <string name="custom_url_scheme">org.zmailapp.biblecompanion</string>
+    <string name="open_production">Open Production</string>
+    <string name="open_test">Open Test</string>
+</resources>
