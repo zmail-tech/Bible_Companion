@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=33";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=33";
-import * as api from "./api.js?v=33";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=34";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=34";
+import * as api from "./api.js?v=34";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -2517,6 +2517,8 @@ function initRichEditor(textarea, onChange) {
 
   const toolbar = document.createElement("div");
   toolbar.className = "rich-editor-toolbar";
+  const mobileQuery = window.matchMedia("(max-width: 768px)");
+  toolbar.classList.toggle("rich-editor-toolbar--floating", mobileQuery.matches);
   toolbar.setAttribute("role", "toolbar");
   toolbar.setAttribute("aria-label", "Text formatting");
   editor.parentNode.insertBefore(toolbar, editor);
@@ -2524,7 +2526,7 @@ function initRichEditor(textarea, onChange) {
   let savedRange = null;
   const rememberSelection = () => {
     const selection = window.getSelection();
-    if (selection.rangeCount > 0 && editor.contains(selection.anchorNode)) {
+    if (selection.rangeCount > 0 && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode)) {
       savedRange = selection.getRangeAt(0).cloneRange();
     }
   };
@@ -2540,13 +2542,21 @@ function initRichEditor(textarea, onChange) {
     restoreSelection();
     document.execCommand(command, false, value);
     rememberSelection();
+    scheduleFloatingUpdate();
   };
 
-  const addButton = (label, command) => {
+  const addButton = (label, command, glyph) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "rich-editor-button";
-    button.textContent = label;
+    const fullLabel = document.createElement("span");
+    fullLabel.className = "btn-full";
+    fullLabel.textContent = label;
+    const glyphLabel = document.createElement("span");
+    glyphLabel.className = "btn-glyph";
+    glyphLabel.textContent = glyph;
+    glyphLabel.setAttribute("aria-hidden", "true");
+    button.append(fullLabel, glyphLabel);
     button.title = label;
     button.setAttribute("aria-label", label);
     button.dataset.command = command;
@@ -2561,20 +2571,22 @@ function initRichEditor(textarea, onChange) {
     toolbar.appendChild(button);
     return button;
   };
-  const addDivider = () => {
-    const divider = document.createElement("span");
-    divider.className = "rich-editor-divider";
-    divider.setAttribute("aria-hidden", "true");
-    toolbar.appendChild(divider);
-  };
+  addButton("Bold", "bold", "B");
+  addButton("Italic", "italic", "I");
+  addButton("Underline", "underline", "U");
+  addButton("Bulleted list", "insertUnorderedList", "•");
+  addButton("Numbered list", "insertOrderedList", "1.");
+  addButton("Indent", "indent", "→");
+  addButton("Outdent", "outdent", "←");
 
-  addButton("Undo", "undo");
-  addButton("Redo", "redo");
-  addButton("Bold", "bold");
-  addButton("Italic", "italic");
-  addButton("Underline", "underline");
-  addButton("Clear formatting", "removeFormat");
-  addDivider();
+  const rowBreak = document.createElement("span");
+  rowBreak.className = "rich-editor-row-break";
+  rowBreak.setAttribute("aria-hidden", "true");
+  toolbar.appendChild(rowBreak);
+
+  addButton("Undo", "undo", "↩");
+  addButton("Redo", "redo", "↪");
+  addButton("Clear formatting", "removeFormat", "⌫");
 
   const headingSelect = document.createElement("select");
   headingSelect.className = "rich-editor-select rich-editor-heading";
@@ -2598,12 +2610,6 @@ function initRichEditor(textarea, onChange) {
     headingSelect.value = "<p>";
   });
   toolbar.appendChild(headingSelect);
-
-  addButton("Bulleted list", "insertUnorderedList");
-  addButton("Numbered list", "insertOrderedList");
-  addButton("Indent", "indent");
-  addButton("Outdent", "outdent");
-  addDivider();
 
   const sizeSelect = document.createElement("select");
   sizeSelect.className = "rich-editor-select rich-editor-font-size";
@@ -2634,7 +2640,14 @@ function initRichEditor(textarea, onChange) {
   const colorButton = document.createElement("button");
   colorButton.type = "button";
   colorButton.className = "rich-editor-button rich-editor-color-button";
-  colorButton.textContent = "Font color";
+  const colorFullLabel = document.createElement("span");
+  colorFullLabel.className = "btn-full";
+  colorFullLabel.textContent = "Font color";
+  const colorGlyphLabel = document.createElement("span");
+  colorGlyphLabel.className = "btn-glyph";
+  colorGlyphLabel.textContent = "A";
+  colorGlyphLabel.setAttribute("aria-hidden", "true");
+  colorButton.append(colorFullLabel, colorGlyphLabel);
   colorButton.title = "Font color";
   colorButton.setAttribute("aria-label", "Font color");
   colorButton.setAttribute("aria-expanded", "false");
@@ -2659,10 +2672,15 @@ function initRichEditor(textarea, onChange) {
       return;
     }
     const rect = colorButton.getBoundingClientRect();
-    const paletteWidth = 164;
-    palette.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - paletteWidth - 8))}px`;
-    palette.style.top = `${rect.bottom + 4}px`;
     palette.hidden = false;
+    const paletteWidth = palette.getBoundingClientRect().width || 164;
+    const viewport = window.visualViewport;
+    const viewportLeft = viewport ? viewport.offsetLeft : 0;
+    const viewportWidth = viewport ? viewport.width : window.innerWidth;
+    const minLeft = viewportLeft + 8;
+    const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - paletteWidth - 8);
+    palette.style.left = `${Math.max(minLeft, Math.min(rect.left, maxLeft))}px`;
+    palette.style.top = `${rect.bottom + 4}px`;
     colorButton.setAttribute("aria-expanded", "true");
   };
   colorButton.addEventListener("mousedown", (event) => {
@@ -2710,12 +2728,162 @@ function initRichEditor(textarea, onChange) {
     }
   });
 
+  let floatingDismissed = false;
+  let floatingFrame = 0;
+  let editorHasFocus = false;
+
+  const floatingContextHasFocus = () => {
+    const activeElement = document.activeElement;
+    return editorHasFocus || toolbar.contains(activeElement) || palette.contains(activeElement);
+  };
+  const selectionIsInsideEditor = () => {
+    const selection = window.getSelection();
+    return selection.rangeCount > 0 &&
+      editor.contains(selection.anchorNode) &&
+      editor.contains(selection.focusNode);
+  };
+  const hideFloatingBar = () => {
+    if (floatingFrame) {
+      cancelAnimationFrame(floatingFrame);
+      floatingFrame = 0;
+    }
+    toolbar.classList.remove("visible");
+    toolbar.style.removeProperty("left");
+    toolbar.style.removeProperty("top");
+    closePalette();
+  };
+  const positionFloatingBar = () => {
+    const selection = window.getSelection();
+    let selectionRect = null;
+    if (selection.rangeCount > 0 && selectionIsInsideEditor()) {
+      const range = selection.getRangeAt(0);
+      selectionRect = range.getBoundingClientRect();
+      if (!selectionRect.width && !selectionRect.height) {
+        selectionRect = range.getClientRects()[0] || selectionRect;
+      }
+    }
+    if (!selectionRect || (!selectionRect.width && !selectionRect.height)) {
+      selectionRect = editor.getBoundingClientRect();
+    }
+
+    toolbar.classList.add("visible");
+    const toolbarRect = toolbar.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const viewportLeft = viewport ? viewport.offsetLeft : 0;
+    const viewportTop = viewport ? viewport.offsetTop : 0;
+    const viewportWidth = viewport ? viewport.width : window.innerWidth;
+    const viewportHeight = viewport ? viewport.height : window.innerHeight;
+    const margin = 8;
+    const gap = 8;
+    const minLeft = viewportLeft + margin;
+    const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - toolbarRect.width - margin);
+    const desiredLeft = selectionRect.left + selectionRect.width / 2 - toolbarRect.width / 2;
+    const left = Math.max(minLeft, Math.min(desiredLeft, maxLeft));
+
+    let top = selectionRect.top - toolbarRect.height - gap;
+    if (top < viewportTop + margin) top = selectionRect.bottom + gap;
+    const minTop = viewportTop + margin;
+    const maxTop = Math.max(minTop, viewportTop + viewportHeight - toolbarRect.height - margin);
+    top = Math.max(minTop, Math.min(top, maxTop));
+
+    toolbar.style.left = `${left}px`;
+    toolbar.style.top = `${top}px`;
+  };
+  const updateFloatingBar = () => {
+    floatingFrame = 0;
+    if (!mobileQuery.matches) {
+      hideFloatingBar();
+      return;
+    }
+    const selection = window.getSelection();
+    const selectionInside = selectionIsInsideEditor();
+    const hasSelection = selectionInside && !selection.isCollapsed;
+    if (floatingDismissed || (!floatingContextHasFocus() && !hasSelection)) {
+      hideFloatingBar();
+      return;
+    }
+    positionFloatingBar();
+  };
+  const scheduleFloatingUpdate = () => {
+    if (!mobileQuery.matches || floatingDismissed) return;
+    if (floatingFrame) cancelAnimationFrame(floatingFrame);
+    floatingFrame = requestAnimationFrame(updateFloatingBar);
+  };
+  const handleMobileChange = (event) => {
+    toolbar.classList.toggle("rich-editor-toolbar--floating", event.matches);
+    if (!event.matches) {
+      floatingDismissed = true;
+      hideFloatingBar();
+      return;
+    }
+    floatingDismissed = false;
+    scheduleFloatingUpdate();
+  };
+  if (typeof mobileQuery.addEventListener === "function") {
+    mobileQuery.addEventListener("change", handleMobileChange);
+  } else {
+    mobileQuery.addListener(handleMobileChange);
+  }
+
+  editor.addEventListener("focus", () => {
+    editorHasFocus = true;
+    floatingDismissed = false;
+    scheduleFloatingUpdate();
+  });
+  editor.addEventListener("blur", (event) => {
+    editorHasFocus = false;
+    const nextTarget = event.relatedTarget;
+    if (!nextTarget || (!editor.contains(nextTarget) && !toolbar.contains(nextTarget) && !palette.contains(nextTarget))) {
+      floatingDismissed = true;
+      hideFloatingBar();
+    }
+  });
+  toolbar.addEventListener("focusin", () => {
+    if (selectionIsInsideEditor()) {
+      floatingDismissed = false;
+      scheduleFloatingUpdate();
+    }
+  });
+  toolbar.addEventListener("focusout", (event) => {
+    const nextTarget = event.relatedTarget;
+    if (!nextTarget || (!editor.contains(nextTarget) && !toolbar.contains(nextTarget) && !palette.contains(nextTarget))) {
+      floatingDismissed = true;
+      hideFloatingBar();
+    }
+  });
+
+  document.addEventListener("selectionchange", () => {
+    if (!selectionIsInsideEditor()) {
+      floatingDismissed = true;
+      hideFloatingBar();
+      return;
+    }
+    rememberSelection();
+    if (floatingContextHasFocus()) floatingDismissed = false;
+    scheduleFloatingUpdate();
+  });
+  editor.addEventListener("scroll", scheduleFloatingUpdate);
+  window.addEventListener("resize", scheduleFloatingUpdate);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", scheduleFloatingUpdate);
+  }
+
   editor.addEventListener("input", () => {
     rememberSelection();
+    floatingDismissed = false;
+    scheduleFloatingUpdate();
     if (onChange) onChange(editor);
   });
-  editor.addEventListener("keyup", rememberSelection);
-  editor.addEventListener("mouseup", rememberSelection);
+  editor.addEventListener("keyup", () => {
+    rememberSelection();
+    floatingDismissed = false;
+    scheduleFloatingUpdate();
+  });
+  editor.addEventListener("mouseup", () => {
+    rememberSelection();
+    floatingDismissed = false;
+    scheduleFloatingUpdate();
+  });
   editor.addEventListener("keydown", (event) => {
     if (event.key !== "Tab") return;
     event.preventDefault();
@@ -2750,7 +2918,7 @@ function loadEditorContent(editor, saved) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=33")
+    navigator.serviceWorker.register("sw.js?v=34")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })

@@ -2601,6 +2601,15 @@ header#app-header {
 .rich-editor-button[data-command="italic"] { font-style: italic; }
 .rich-editor-button[data-command="underline"] { text-decoration: underline; }
 
+.rich-editor-button .btn-glyph,
+.rich-editor-row-break {
+  display: none;
+}
+
+.rich-editor-row-break {
+  flex: 0 0 100%;
+}
+
 .rich-editor-select {
   min-width: 76px;
 }
@@ -2637,6 +2646,77 @@ header#app-header {
 
 .rich-editor-color-palette[hidden] {
   display: none;
+}
+
+.rich-editor-toolbar--floating {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 1000;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  flex-wrap: wrap;
+  padding: 4px;
+  overflow: visible;
+  background: var(--parchment);
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  touch-action: pan-x;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rich-editor-toolbar--floating.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rich-editor-toolbar--floating .rich-editor-button,
+.rich-editor-toolbar--floating .rich-editor-select {
+  height: 44px;
+  min-height: 44px;
+  padding: 4px;
+}
+
+.rich-editor-toolbar--floating .btn-full {
+  display: none;
+}
+
+.rich-editor-toolbar--floating .btn-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.rich-editor-toolbar--floating .rich-editor-heading {
+  width: 96px;
+  min-width: 96px;
+}
+
+.rich-editor-toolbar--floating .rich-editor-font-size {
+  width: 64px;
+  min-width: 64px;
+}
+
+.rich-editor-toolbar--floating .rich-editor-row-break {
+  display: block;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 0;
+}
+
+@media (max-width: 389px) {
+  .rich-editor-toolbar--floating {
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .rich-editor-toolbar--floating .rich-editor-button {
+    width: 32px;
+    min-width: 32px;
+  }
 }
 
 .rich-editor-color-swatch {
