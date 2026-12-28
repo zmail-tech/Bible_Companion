@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=32";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=32";
-import * as api from "./api.js?v=32";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=33";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=33";
+import * as api from "./api.js?v=33";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -2750,7 +2750,7 @@ function loadEditorContent(editor, saved) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=32")
+    navigator.serviceWorker.register("sw.js?v=33")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })

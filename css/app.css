@@ -3034,6 +3034,39 @@ header#app-header {
 
   .rich-editor-toolbar {
     touch-action: pan-x;
+    /* Wrap to two rows so every formatting button is visible
+       without hunting for a horizontal scrollbar. */
+    flex-wrap: wrap;
+    overflow-x: visible;
+    overflow-y: visible;
+  }
+
+  #prayer-toolbar {
+    flex-wrap: wrap;
+  }
+
+  /* Prayer footer: signature on its own line, action buttons wrap
+     instead of running off the right edge. */
+  .prayer-footer {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .prayer-signature {
+    flex: 0 0 100%;
+  }
+
+  .prayer-footer .btn-secondary,
+  .notes-footer .btn-secondary {
+    min-height: 44px;
+  }
+
+  .notes-footer {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
   }
 
   #split-container {
