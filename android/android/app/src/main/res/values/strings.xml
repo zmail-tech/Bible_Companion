@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bible Companion</string>
+    <string name="title_activity_main">Bible Companion</string>
+    <string name="title_activity_login">Sign in — Bible Companion</string>
+    <string name="package_name">org.zmailapp.biblecompanion</string>
+    <string name="custom_url_scheme">org.zmailapp.biblecompanion</string>
+    <string name="open_production">Open Production</string>
+    <string name="open_test">Open Test</string>
+
+    <string name="login_subtitle">Sign in to your Bible instance</string>
+    <string name="checking_session">Checking for an existing session…</string>
+    <string name="instance_label">Bible instance</string>
+    <string name="custom_instance_hint">Custom HTTPS URL</string>
+    <string name="username_hint">Username</string>
+    <string name="password_hint">Password</string>
+    <string name="sign_in">Sign in</string>
+    <string name="mfa_instructions">Enter your 6-digit verification code or a backup code.</string>
+    <string name="mfa_code_hint">6-digit code or backup code</string>
+    <string name="verify_code">Verify code</string>
+    <string name="enter_password_again">Enter password again</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="verifying_code">Verifying code…</string>
+    <string name="enter_code">Enter your verification code.</string>
+    <string name="invalid_instance">Enter a valid HTTPS instance URL.</string>
+    <string name="credentials_required">Enter your username and password.</string>
+    <string name="code_required">Enter your verification code.</string>
+    <string name="invalid_credentials">Invalid username or password.</string>
+    <string name="invalid_code">Invalid code. Check the code and try again.</string>
+    <string name="challenge_expired">Your sign-in challenge expired. Enter your password again.</string>
+    <string name="rate_limited">Too many attempts. Retry-After: %1$s.</string>
+    <string name="rate_limited_generic">Too many attempts. Try again later.</string>
+    <string name="network_error">Network failure. Check your connection and try again.</string>
+    <string name="server_error">Server returned HTTP %1$d. Please try again.</string>
+    <string name="invalid_response">The server returned an unexpected response.</string>
+    <string name="missing_session_cookie">Signed in, but no session cookie was returned.</string>
+    <string name="session_check_failed">Could not check the saved session (HTTP %1$d).</string>
+
+    <string-array name="instance_choices">
+        <item>Production</item>
+        <item>Test</item>
+        <item>Custom HTTPS URL</item>
+    </string-array>
+</resources>

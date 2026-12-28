@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_production"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/open_production"
+        android:shortcutLongLabel="@string/open_production">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="org.zmailapp.biblecompanion"
+            android:targetClass="org.zmailapp.biblecompanion.MainActivity">
+            <extra
+                android:name="instance_url"
+                android:value="https://bible.zmailapp.org" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_test"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/open_test"
+        android:shortcutLongLabel="@string/open_test">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="org.zmailapp.biblecompanion"
+            android:targetClass="org.zmailapp.biblecompanion.MainActivity">
+            <extra
+                android:name="instance_url"
+                android:value="https://testbible.zmailapp.org" />
+        </intent>
+    </shortcut>
+</shortcuts>

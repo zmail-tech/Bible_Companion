@@ -1,0 +1,16 @@
+---
+# Repository settings. The signing key and its passwords stay outside Git.
+sdk_path: $ANDROID_HOME
+repo_url: http://192.168.1.229:7779/repo
+repo_name: Bible Companion
+repo_description: Bible Companion custom repo
+repo_icon: icon.png
+
+keystore: /opt/docker/fdroid-bible/repo-signing.jks
+repo_keyalias: bible-companion
+keystorepass: {env: FDROID_KEYSTORE_PASS}
+keypass: {env: FDROID_KEY_PASS}
+keydname: CN=Bible Companion F-Droid Repo, OU=F-Droid
+
+archive_older: 0
+make_current_version_link: false

@@ -1,0 +1,4 @@
+# fdroidserver working data and runtime status are not repository content.
+tmp/
+cache/
+repo/status/

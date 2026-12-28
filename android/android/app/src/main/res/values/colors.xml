@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#F2C14E</color>
+    <color name="colorPrimaryDark">#0F0F1A</color>
+    <color name="colorAccent">#F2C14E</color>
+    <color name="login_background">#0F0F1A</color>
+    <color name="login_surface">#1E1E2E</color>
+    <color name="login_text">#F4EAD5</color>
+    <color name="login_muted">#D4C5A9</color>
+    <color name="login_accent">#F2C14E</color>
+    <color name="login_error">#FFB4A8</color>
+</resources>
