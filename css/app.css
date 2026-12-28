@@ -2835,7 +2835,7 @@ header#app-header {
   padding: 0.5rem 0.6rem 0.6rem;
 }
 
-#swipe-hint {
+#mobile-features-footer {
   display: none;
 }
 
@@ -3305,15 +3305,30 @@ header#app-header {
     max-height: none;
   }
 
-  #swipe-hint {
-    display: block;
+  /* Mobile Bible view: no AI intent box — just a footer that hints at
+     the Features pane. Intent selection lives on the Features page. */
+  #ai-intent-box {
+    display: none;
+  }
+
+  #mobile-features-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
     flex-shrink: 0;
+    min-height: 44px;
     margin: 0 3px 3px;
-    padding: 0.45rem 0.6rem;
+    padding: 0.6rem;
     background: var(--parchment);
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 600;
     text-align: center;
+  }
+
+  .mobile-features-footer-hint {
+    font-weight: 400;
   }
 
   #ai-selection-bar {

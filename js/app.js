@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=29";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=29";
-import * as api from "./api.js?v=29";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=30";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=30";
+import * as api from "./api.js?v=30";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -579,14 +579,8 @@ function applyMobileDefault() {
   }
 }
 
-function updateSwipeHint() {
-  const hint = document.getElementById("swipe-hint");
-  if (hint) hint.classList.toggle("hidden", getUi("swipeHintSeen", "0") === "1");
-}
-
 function initPaneSwipe() {
   const mainContent = document.getElementById("main-content");
-  updateSwipeHint();
   if (!mainContent) return;
 
   const mobileQuery = window.matchMedia("(max-width: 768px)");
@@ -618,14 +612,13 @@ function initPaneSwipe() {
     }
     if (absX <= 40 || absX <= 1.5 * absY) return;
 
-    const openPanel = dx > 0;
+    // Swipe left (content moves left, carousel-style) opens the Features
+    // pane; swipe right returns to the Bible. The setters keep
+    // persistence and Show/Hide buttons synchronized.
+    const openPanel = dx < 0;
     clearGesture();
-    // On mobile these existing states select the full panel or full Bible.
-    // Using the setters keeps persistence and Show/Hide buttons synchronized.
     if (openPanel) {
       setBibleCollapsed(true);
-      setUi("swipeHintSeen", "1");
-      updateSwipeHint();
     } else {
       setAiPanelCollapsed(true);
     }
@@ -1210,7 +1203,6 @@ async function startApp() {
   }
 
   applyMobileDefault();
-  updateSwipeHint();
   updateAiSelectionHeader();
 
   initPrayerMode();
@@ -2514,7 +2506,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=29")
+    navigator.serviceWorker.register("sw.js?v=30")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })
