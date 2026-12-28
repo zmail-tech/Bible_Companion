@@ -1228,6 +1228,7 @@ header#app-header {
 
 #ai-response {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 1rem 1.25rem;
   line-height: 1.7;
@@ -3302,6 +3303,7 @@ header#app-header {
 
   #split-container.bible-collapsed #ai-panel {
     flex: 1;
+    min-height: 0;
     max-height: none;
   }
 
