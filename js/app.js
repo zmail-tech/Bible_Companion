@@ -19,9 +19,9 @@ Your purpose is to provide commentary on Bible passages.
 - **Clarify:** Ask clarifying questions if needed; avoid assumptions.
 - **Accuracy:** Ensure responses are unbiased, positive, and accurate.`;
 
-import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=28";
-import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=28";
-import * as api from "./api.js?v=28";
+import { prefetchAdjacent, getBooks, getOldTestament, getNewTestament, getChaptersForBook, getChapter, getChapterItems, setCurrentBook, setCurrentChapter, getCurrentBook, getCurrentChapter, formatReference, goNextChapter, goPrevChapter } from "./bible.js?v=30";
+import { getActiveProvider, getCommentaryModel, getPrayerSignature, getEmailSubject, getEmailGreeting, setCommentaryModel, getCommentaryVerbosity, setCommentaryVerbosity, getThinkingEffort, setThinkingEffort, buildAggregatedModelList, getSettings, getCopySettings, loadModelLists } from "./settings.js?v=30";
+import * as api from "./api.js?v=30";
 
 const INTENT_PROMPTS = {
   commentary: "Provide a detailed theological commentary on the selected passage. Use Southern Baptist theological perspectives and explain the text clearly.",
@@ -508,7 +508,7 @@ function isAiPanelCollapsed() {
   return getUi("aiCollapsed", "0") === "1";
 }
 
-function setAiPanelCollapsed(collapsed) {
+function setAiPanelCollapsed(collapsed, persist = true) {
   const container = document.getElementById("split-container");
   const bibleReader = document.getElementById("bible-reader");
   const expandBtn = document.getElementById("ai-expand-btn");
@@ -516,7 +516,7 @@ function setAiPanelCollapsed(collapsed) {
 
   if (collapsed) {
     // Full-screen commentary and full-screen Bible are mutually exclusive
-    if (isBibleCollapsed()) setBibleCollapsed(false);
+    if (isBibleCollapsed()) setBibleCollapsed(false, persist);
     container.classList.add("ai-collapsed");
     if (bibleReader) bibleReader.style.flex = "1 1 auto";
   } else {
@@ -527,7 +527,7 @@ function setAiPanelCollapsed(collapsed) {
     }
   }
   if (expandBtn) expandBtn.classList.toggle("hidden", !collapsed);
-  setUi("aiCollapsed", collapsed ? "1" : "0");
+  if (persist) setUi("aiCollapsed", collapsed ? "1" : "0");
 }
 
 function initAiPanelCollapse() {
@@ -535,14 +535,14 @@ function initAiPanelCollapse() {
   const expandBtn = document.getElementById("ai-expand-btn");
   if (collapseBtn) collapseBtn.addEventListener("click", () => setAiPanelCollapsed(true));
   if (expandBtn) expandBtn.addEventListener("click", () => setAiPanelCollapsed(false));
-  setAiPanelCollapsed(isAiPanelCollapsed());
+  setAiPanelCollapsed(isAiPanelCollapsed(), false);
 }
 
 function isBibleCollapsed() {
   return getUi("bibleCollapsed", "0") === "1";
 }
 
-function setBibleCollapsed(collapsed) {
+function setBibleCollapsed(collapsed, persist = true) {
   const container = document.getElementById("split-container");
   const bibleReader = document.getElementById("bible-reader");
   const expandBtn = document.getElementById("bible-expand-btn");
@@ -550,7 +550,7 @@ function setBibleCollapsed(collapsed) {
 
   if (collapsed) {
     // Full-screen commentary and full-screen Bible are mutually exclusive
-    if (isAiPanelCollapsed()) setAiPanelCollapsed(false);
+    if (isAiPanelCollapsed()) setAiPanelCollapsed(false, persist);
     container.classList.add("bible-collapsed");
   } else {
     container.classList.remove("bible-collapsed");
@@ -560,7 +560,7 @@ function setBibleCollapsed(collapsed) {
     }
   }
   if (expandBtn) expandBtn.classList.toggle("hidden", !collapsed);
-  setUi("bibleCollapsed", collapsed ? "1" : "0");
+  if (persist) setUi("bibleCollapsed", collapsed ? "1" : "0");
 }
 
 function initBibleCollapse() {
@@ -568,7 +568,15 @@ function initBibleCollapse() {
   const expandBtn = document.getElementById("bible-expand-btn");
   if (collapseBtn) collapseBtn.addEventListener("click", () => setBibleCollapsed(true));
   if (expandBtn) expandBtn.addEventListener("click", () => setBibleCollapsed(false));
-  setBibleCollapsed(isBibleCollapsed());
+  setBibleCollapsed(isBibleCollapsed(), false);
+}
+
+function applyMobileDefault() {
+  if (window.matchMedia("(max-width: 768px)").matches &&
+      getUi("aiCollapsed", null) === null &&
+      getUi("bibleCollapsed", null) === null) {
+    setAiPanelCollapsed(true);
+  }
 }
 
 function initPaneSwipe() {
@@ -604,10 +612,11 @@ function initPaneSwipe() {
     }
     if (absX <= 40 || absX <= 1.5 * absY) return;
 
-    const openPanel = dx > 0;
+    // Swipe left (content moves left, carousel-style) opens the Features
+    // pane; swipe right returns to the Bible. The setters keep
+    // persistence and Show/Hide buttons synchronized.
+    const openPanel = dx < 0;
     clearGesture();
-    // On mobile these existing states select the full panel or full Bible.
-    // Using the setters keeps persistence and Show/Hide buttons synchronized.
     if (openPanel) {
       setBibleCollapsed(true);
     } else {
@@ -735,6 +744,45 @@ function formatVerseRange(book, chapter, startVerse, endVerse) {
   return `${book} ${chapter}:${startVerse}-${endVerse}`;
 }
 
+async function updateAiSelectionHeader() {
+  const header = document.getElementById("ai-selection-header");
+  const tab = getActiveTab();
+  if (!header || !tab) return;
+
+  const selectedVerses = Array.from(tab.selectedVerses || []).sort((a, b) => a - b);
+  const selectionKey = selectedVerses.join(",");
+  const chapterLabel = `${tab.book} Chapter ${tab.chapter}`;
+  const formatSelection = () => {
+    if (selectedVerses.length === 0) return "";
+    const startVerse = selectedVerses[0];
+    const endVerse = selectedVerses[selectedVerses.length - 1];
+    const range = startVerse === endVerse ? String(startVerse) : `${startVerse}-${endVerse}`;
+    return `Selected: ${chapterLabel}:${range}`;
+  };
+
+  let text = chapterLabel;
+  try {
+    const verses = await getChapter(tab.book, tab.chapter);
+    const currentTab = getActiveTab();
+    const currentSelection = currentTab
+      ? Array.from(currentTab.selectedVerses || []).sort((a, b) => a - b).join(",")
+      : "";
+    if (currentTab !== tab || currentSelection !== selectionKey) return;
+
+    if (selectedVerses.length > 0) {
+      const coversChapter = !!verses && verses.length > 0 &&
+        selectedVerses.length === verses.length &&
+        verses.every(verse => tab.selectedVerses.has(verse.number));
+      text = coversChapter ? `Selected: ${chapterLabel}` : formatSelection();
+    }
+  } catch (err) {
+    console.error("Error updating AI selection header:", err);
+    text = formatSelection() || chapterLabel;
+  }
+
+  if (getActiveTab() === tab) header.textContent = text;
+}
+
 async function getSelectedVersesText() {
   const tab = getActiveTab();
   if (!tab) return "";
@@ -858,6 +906,7 @@ function showToast(message) {
 }
 
 function updateCopyChipVisibility() {
+  updateAiSelectionHeader();
   const chip = document.getElementById("copy-selection-chip");
   if (!chip) return;
   const tab = getActiveTab();
@@ -1014,10 +1063,13 @@ const IntentDescriptions = {
 function initAiIntentBox() {
   const grid = document.getElementById("ai-intent-grid");
   const select = document.getElementById("ai-intent-dropdown");
-  if (!grid && !select) return;
+  const paneSelect = document.getElementById("ai-pane-intent-dropdown");
+  const paneSendBtn = document.getElementById("ai-pane-send-btn");
+  if (!grid && !select && !paneSelect && !paneSendBtn) return;
 
   if (grid) grid.innerHTML = "";
   if (select) select.innerHTML = "";
+  if (paneSelect) paneSelect.innerHTML = "";
 
   for (const [key, label] of Object.entries(IntentLabels)) {
     if (grid) {
@@ -1039,12 +1091,33 @@ function initAiIntentBox() {
       option.textContent = label;
       select.appendChild(option);
     }
+
+    if (paneSelect) {
+      const option = document.createElement("option");
+      option.value = key;
+      option.textContent = label;
+      paneSelect.appendChild(option);
+    }
   }
 
   if (select) {
     select.value = DEFAULT_INTENT;
     select.addEventListener("change", () => {
+      if (paneSelect) paneSelect.value = select.value;
       sendToAIWithIntent(select.value);
+    });
+  }
+
+  if (paneSelect) {
+    paneSelect.value = DEFAULT_INTENT;
+    paneSelect.addEventListener("change", () => {
+      if (select) select.value = paneSelect.value;
+    });
+  }
+
+  if (paneSendBtn) {
+    paneSendBtn.addEventListener("click", () => {
+      sendToAIWithIntent(paneSelect ? paneSelect.value : DEFAULT_INTENT);
     });
   }
 
@@ -1070,11 +1143,19 @@ function setIntentButtonsLoading(loading) {
   });
   const select = document.getElementById("ai-intent-dropdown");
   if (select) select.disabled = loading;
+  const paneSelect = document.getElementById("ai-pane-intent-dropdown");
+  if (paneSelect) paneSelect.disabled = loading;
+  const paneSendBtn = document.getElementById("ai-pane-send-btn");
+  if (paneSendBtn) paneSendBtn.disabled = loading;
 }
 
 function setIntentButtonLoading(btn, loading) {
   const select = document.getElementById("ai-intent-dropdown");
   if (select) select.disabled = loading;
+  const paneSelect = document.getElementById("ai-pane-intent-dropdown");
+  if (paneSelect) paneSelect.disabled = loading;
+  const paneSendBtn = document.getElementById("ai-pane-send-btn");
+  if (paneSendBtn) paneSendBtn.disabled = loading;
   if (!btn) return;
   btn.disabled = loading;
   if (loading) {
@@ -1087,6 +1168,10 @@ function setIntentButtonLoading(btn, loading) {
 function sendToAIWithIntent(intentKey) {
   const tab = getActiveTab();
   if (!tab) return;
+  const select = document.getElementById("ai-intent-dropdown");
+  const paneSelect = document.getElementById("ai-pane-intent-dropdown");
+  if (select) select.value = intentKey;
+  if (paneSelect) paneSelect.value = intentKey;
   setSidebarTab("commentary"); // show the pane the response will land in
   const btn = document.querySelector(`.ai-intent-btn[data-intent="${intentKey}"]`);
   setIntentButtonLoading(btn, true);
@@ -1116,6 +1201,9 @@ async function startApp() {
   if (!restored) {
     createTab("Genesis", 1);
   }
+
+  applyMobileDefault();
+  updateAiSelectionHeader();
 
   initPrayerMode();
   initNotesMode();
@@ -1444,6 +1532,7 @@ async function renderChapter() {
   setupVerseSelection(textBlock);
   setupStrongTooltips(textBlock);
   prefetchAdjacent(book, chapter);
+  updateAiSelectionHeader();
 }
 
 // --- Verse Selection ---
@@ -2417,7 +2506,7 @@ function sanitizeHtml(html) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js?v=28")
+    navigator.serviceWorker.register("sw.js?v=30")
       .then((reg) => {
         console.log("Service worker registered:", reg.scope);
       })
