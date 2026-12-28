@@ -6,7 +6,7 @@
   <meta name="description" content="Bible Companion - A lightweight Bible reader with AI commentary">
   <meta name="theme-color" content="#1a1a2e">
   <title>Bible Companion</title>
-  <link rel="stylesheet" href="css/app.css?v=28">
+  <link rel="stylesheet" href="css/app.css?v=29">
   <link rel="manifest" href="manifest.json?t=2">
 </head>
 <body>
@@ -105,6 +105,7 @@
             <label class="ai-intent-dropdown-label" for="ai-intent-dropdown">AI Intent</label>
             <select id="ai-intent-dropdown" class="ai-intent-dropdown" aria-label="AI intent"></select>
           </div>
+          <div id="swipe-hint">Swipe right for AI commentary, Review &amp; Notes</div>
         </section>
 
         <div id="splitter"></div>
@@ -193,6 +194,11 @@
             <button id="sidebar-tab-commentary" class="sidebar-tab active" role="tab" aria-selected="true">AI Commentary</button>
             <button id="sidebar-tab-review" class="sidebar-tab" role="tab" aria-selected="false">Review</button>
             <button id="sidebar-tab-notes" class="sidebar-tab" role="tab" aria-selected="false">Notes</button>
+          </div>
+          <div id="ai-selection-bar">
+            <span id="ai-selection-header"></span>
+            <select id="ai-pane-intent-dropdown" aria-label="AI intent for commentary panel"></select>
+            <button type="button" id="ai-pane-send-btn" class="btn-primary">Send to AI</button>
           </div>
           <div id="ai-tab-commentary" class="sidebar-tab-pane active">
             <div id="ai-response"></div>
@@ -632,8 +638,8 @@
     </div>
   </div>
 
-  <script type="module" src="js/settings.js?v=28"></script>
-  <script type="module" src="js/bible.js?v=28"></script>
-  <script type="module" src="js/app.js?v=28"></script>
+  <script type="module" src="js/settings.js?v=29"></script>
+  <script type="module" src="js/bible.js?v=29"></script>
+  <script type="module" src="js/app.js?v=29"></script>
 </body>
 </html>

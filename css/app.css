@@ -1029,6 +1029,10 @@ header#app-header {
   border-left: 2px solid var(--bevel-light);
 }
 
+#ai-selection-bar {
+  display: none;
+}
+
 /* Collapsed AI commentary panel: bible text takes the full width */
 #split-container.ai-collapsed #ai-panel,
 #split-container.ai-collapsed #splitter {
@@ -2831,6 +2835,10 @@ header#app-header {
   padding: 0.5rem 0.6rem 0.6rem;
 }
 
+#swipe-hint {
+  display: none;
+}
+
 .ai-intent-header {
   display: flex;
   align-items: center;
@@ -3295,6 +3303,50 @@ header#app-header {
   #split-container.bible-collapsed #ai-panel {
     flex: 1;
     max-height: none;
+  }
+
+  #swipe-hint {
+    display: block;
+    flex-shrink: 0;
+    margin: 0 3px 3px;
+    padding: 0.45rem 0.6rem;
+    background: var(--parchment);
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    text-align: center;
+  }
+
+  #ai-selection-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+    padding: 0.5rem;
+    background: var(--ai-bg);
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  #ai-selection-header {
+    flex: 1 1 100%;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+
+  #ai-pane-intent-dropdown {
+    flex: 1 1 180px;
+    min-width: 0;
+    min-height: 44px;
+    background: var(--bible-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-light);
+    padding: 0.4rem;
+  }
+
+  #ai-pane-send-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
   }
 
   #navigation-bar {
