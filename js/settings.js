@@ -2,7 +2,7 @@
 // All settings (including provider API keys) live in the server database;
 // the browser only ever sees providers with keys masked (hasKey flag).
 
-import * as api from "./api.js?v=26";
+import * as api from "./api.js?v=27";
 
 const DEFAULT_SETTINGS = {
   providers: [],
