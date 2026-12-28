@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<fdroid>
+	<repo icon="icon.png" name="Bible Companion" pubkey="308204173082027fa00302010202080970d24b857fbd20300d06092a864886f70d01010c050030393110300e060355040b1307462d44726f6964312530230603550403131c4269626c6520436f6d70616e696f6e20462d44726f6964205265706f3020170d3236313232383137303333385a180f32303534303531353137303333385a30393110300e060355040b1307462d44726f6964312530230603550403131c4269626c6520436f6d70616e696f6e20462d44726f6964205265706f308201a2300d06092a864886f70d01010105000382018f003082018a0282018100b36b8d86d97e42b404119fd30c8601b9cff3ee0b6de51782d45f79f92a86fe0771dd3b3d9b60dcecff717d18cd2c05c080394651d8aa95f14052959fb67482a054656955fa4f58829c0d3a6bec925d0b9fdb810fdf69e840bada23836a0fc114721a6632696fba0807fea4f3f95744d96e49d0785fc1434f2072c5e18956ff6a466ba7f6d98447263ab57045797fd255b10ca1fd3357a15d4e402071700cb8dc25dbe5937ffa7f4ecd636d0bca651e396022481c6188614e320d70259aae0c0226e635dc953b8af596f8a2adac9023304807ed60111cefdbd5bc171525875870abc4684e38daac5221a0df989e3b276a20ea1bec23734257798f6e153ee573ff93c3c4c374e66b947d958ef0fa7fd9851e9dea6de7420a0c2ccb12c55183d3a4c927ceabf53f241b60e94ed318b33b1e6354ab222f28e9dcf7a81ca5c33e8fe0b4251c0f142a882529b80fbc14068b67afeee8e234f26c0de5f718bd49c50122f3fa0aa81a8b45e165e8a244e30ce02116d13cac6479fdbdbadbfe51eadf3b6d0203010001a321301f301d0603551d0e0416041434a245809dd44a9785378e5406e52357944ac2b9300d06092a864886f70d01010c05000382018100620870cdb52d1b5c8911981f83fc1f9538fa18cd29c9ce61abf17c96f02718afb10251de4f39e9305b602ac9a94f8d89b85cc058e170194f590b2a1d39d690bd7ccedc8b94cb5849ea7fef9c1a44948baf1f0065a8c1527faa84d96c54aa3e47a394dbb9e56eaf90e4bd5bab54e37c65b94bf96f660d5d2869fc2693d71b32cb0a2ae3894124cbdf411aa3925726df7d4504c53021a65d084d2381a30d9c450040699a0d9d7f4796ed46eb45b2eac02e47f82f264e01eff18cd285b0f0475178519a3a4de1205b62dab5ee41096711e95102d4671809abb21cf5dd9455b9b1d560c091ee95dcc1bcf2ae23e4602c99c9ec95c48940b46edd2dcf7c2df458c1245b3d6086df6b7e56214a07d6c386379e67efe7ca4632148ce62be0e834bf9e66fc48c35de418159c44455a6cbe438c51dcde6bd8729bc38b739db8b61cca20ee1738005269861c4c4d2d03d238d8f275b8c829910336d223b75ebd0ee7ec1ab5f991279be91d9f2a6ab6314d5f292367fd1b3c4af02e5dc57c7e1856c8b26b2b" timestamp="1798477512" url="http://192.168.1.229:7779/repo" version="20002">
+		<description>Bible Companion custom repo</description>
+	</repo>
+	<application id="org.zmailapp.biblecompanion">
+		<id>org.zmailapp.biblecompanion</id>
+		<added>2026-12-28</added>
+		<lastupdated>2026-12-28</lastupdated>
+		<name>Bible Companion</name>
+		<summary>Bible reader and prayer companion</summary>
+		<icon>org.zmailapp.biblecompanion.1.png</icon>
+		<desc>Bible Companion Android app for reading the Bible and using prayer tools.
+</desc>
+		<license>MIT</license>
+		<categories>Ebook Reader</categories>
+		<category>Ebook Reader</category>
+		<web>https://github.com/zmail-tech/Bible_Companion</web>
+		<source>https://github.com/zmail-tech/Bible_Companion</source>
+		<tracker>https://github.com/zmail-tech/Bible_Companion/issues</tracker>
+		<author>Bible Companion contributors</author>
+		<marketversion></marketversion>
+		<marketvercode>1</marketvercode>
+		<package>
+			<version>1.0.0</version>
+			<versioncode>1</versioncode>
+			<apkname>org.zmailapp.biblecompanion_1.apk</apkname>
+			<hash type="sha256">5ea2aeb260fb03d2c06bae0951067e646e8ad167621335b55e85963266fdc85a</hash>
+			<size>4366820</size>
+			<sdkver>22</sdkver>
+			<targetSdkVersion>34</targetSdkVersion>
+			<added>2026-12-28</added>
+			<sig>996ff6ebf4472b6d4ae8be5bbdc0d494</sig>
+			<permissions>INTERNET,org.zmailapp.biblecompanion.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</permissions>
+		</package>
+	</application>
+</fdroid>

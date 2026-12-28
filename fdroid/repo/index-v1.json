@@ -1,0 +1,62 @@
+{
+  "repo": {
+    "timestamp": 1798477512000,
+    "version": 20002,
+    "name": "Bible Companion",
+    "icon": "icon.png",
+    "address": "http://192.168.1.229:7779/repo",
+    "description": "Bible Companion custom repo"
+  },
+  "requests": {
+    "install": [],
+    "uninstall": []
+  },
+  "apps": [
+    {
+      "authorName": "Bible Companion contributors",
+      "categories": [
+        "Ebook Reader"
+      ],
+      "suggestedVersionCode": "1",
+      "description": "Bible Companion Android app for reading the Bible and using prayer tools.\n",
+      "issueTracker": "https://github.com/zmail-tech/Bible_Companion/issues",
+      "license": "MIT",
+      "name": "Bible Companion",
+      "sourceCode": "https://github.com/zmail-tech/Bible_Companion",
+      "summary": "Bible reader and prayer companion",
+      "webSite": "https://github.com/zmail-tech/Bible_Companion",
+      "added": 1798477432000,
+      "icon": "org.zmailapp.biblecompanion.1.png",
+      "packageName": "org.zmailapp.biblecompanion",
+      "lastUpdated": 1798477432000
+    }
+  ],
+  "packages": {
+    "org.zmailapp.biblecompanion": [
+      {
+        "added": 1798477432000,
+        "apkName": "org.zmailapp.biblecompanion_1.apk",
+        "hash": "5ea2aeb260fb03d2c06bae0951067e646e8ad167621335b55e85963266fdc85a",
+        "hashType": "sha256",
+        "minSdkVersion": 22,
+        "packageName": "org.zmailapp.biblecompanion",
+        "sig": "996ff6ebf4472b6d4ae8be5bbdc0d494",
+        "signer": "a0bd24d48a5ce5eea28a2d109061fd1c9f8ff764d701b1ac65f22da0ef79594c",
+        "size": 4366820,
+        "targetSdkVersion": 34,
+        "uses-permission": [
+          [
+            "android.permission.INTERNET",
+            null
+          ],
+          [
+            "org.zmailapp.biblecompanion.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            null
+          ]
+        ],
+        "versionCode": 1,
+        "versionName": "1.0.0"
+      }
+    ]
+  }
+}
