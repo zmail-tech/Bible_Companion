@@ -2545,6 +2545,36 @@ function initRichEditor(textarea, onChange) {
     scheduleFloatingUpdate();
   };
 
+  // Wrap the current selection (or caret) in a <span style="font-size: Npt">.
+  // execCommand("fontSize") only supports the legacy 1-7 scale, so pt sizes
+  // need an explicit wrapper.
+  const applyFontSize = (pt) => {
+    rememberSelection();
+    restoreSelection();
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    const span = document.createElement("span");
+    span.style.fontSize = pt + "pt";
+    if (range.collapsed) {
+      span.appendChild(document.createTextNode("\u200b"));
+      range.insertNode(span);
+      range.setStart(span.firstChild, 1);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } else {
+      try {
+        range.surroundContents(span);
+      } catch {
+        span.appendChild(range.extractContents());
+        range.insertNode(span);
+      }
+    }
+    rememberSelection();
+    scheduleFloatingUpdate();
+  };
+
   const addButton = (label, command, glyph) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -2630,10 +2660,7 @@ function initRichEditor(textarea, onChange) {
     }
   });
   sizeSelect.addEventListener("change", () => {
-    // styleWithCSS makes fontSize accept a CSS size ("18pt") and emit
-    // <span style="font-size: 18pt"> instead of the legacy 1-7 <font> scale.
-    document.execCommand("styleWithCSS", false, true);
-    runCommand("fontSize", sizeSelect.value + "pt");
+    applyFontSize(sizeSelect.value);
     sizeSelect.selectedIndex = -1;
   });
   toolbar.appendChild(sizeSelect);
